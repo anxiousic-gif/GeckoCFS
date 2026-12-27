@@ -17,19 +17,17 @@
   #coords-display .row { display:flex; justify-content:space-between; gap:12px; }
   #coords-display .val { color:#9cf; font-weight:700; }
   #coords-display .title { font-weight:700; margin-bottom:4px; color:#4a9eff; }
-
   #vr-button { position:absolute; bottom:20px; left:50%; transform:translateX(-50%);
                padding:12px 24px; font-size:18px; background:#0078d4; color:#fff; border:none;
                border-radius:4px; cursor:pointer; z-index:999; }
   #vr-button:disabled { background:#555; cursor:not-allowed; }
-
   #controls {
     position:absolute; bottom:20px; left:20px; z-index:1000;
     background:rgba(20,20,20,.9); padding:14px 18px; border-radius:12px;
     display:flex; flex-direction:column; gap:10px;
     backdrop-filter:blur(8px); border:1px solid #444;
     box-shadow:0 6px 18px rgba(0,0,0,.6);
-    font-size:13px; width:350px; text-align:left;
+    font-size:13px; width:340px; text-align:left;
     max-height:84vh; overflow-y:auto;
   }
   #controls.hidden { display:none; }
@@ -53,7 +51,6 @@
   #controls.collapsed { width:auto; padding:10px 14px; }
   #controls.collapsed #controls-body { display:none; }
   #controls-body { display:flex; flex-direction:column; gap:10px; }
-
   .tabs { display:flex; gap:6px; }
   .tab-btn { flex:1; padding:8px 10px; background:#2a2a2a; border:1px solid #555;
              color:#ddd; border-radius:6px; cursor:pointer; font-weight:600; font-size:13px; }
@@ -64,15 +61,6 @@
   .coord-row { display:flex; gap:6px; }
   .coord-row label { flex:1; }
   .coord-row input { width:100%; }
-
-  #preview-toggle-btn {
-    background:#444 !important; border:1px solid #666 !important;
-    font-size:13px !important;
-  }
-  #preview-toggle-btn.on {
-    background:#00a060 !important; border-color:#00a060 !important;
-  }
-
   #start-btn-floating {
     position:absolute; bottom:30px; left:50%; transform:translateX(-50%);
     padding:16px 36px; font-size:20px; font-weight:700;
@@ -82,7 +70,6 @@
   }
   #start-btn-floating:hover { background:#1a8ae8; }
   #start-btn-floating:disabled { background:#333; color:#777; cursor:not-allowed; }
-
   #trial-ui {
     position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
     background:rgba(0,0,0,.92); border:1px solid #555; border-radius:12px;
@@ -106,17 +93,14 @@
 </script>
 </head>
 <body>
-
 <audio id="bgm" src="/audio.mp3" loop></audio>
-
 <button id="vr-button">ENTER VR EXPERIMENT</button>
 <div id="hud">Status: initializing…</div>
-
 <div id="coords-display">
   <div class="title">📍 Current Position</div>
-  <div class="row"><span>X:</span><span class="val" id="cd-x">0.00</span></div>
+  <div class="row"><span>X:</span><span class="val" id="cd-x">-6.00</span></div>
   <div class="row"><span>Y:</span><span class="val" id="cd-y">1.60</span></div>
-  <div class="row"><span>Z:</span><span class="val" id="cd-z">-1.37</span></div>
+  <div class="row"><span>Z:</span><span class="val" id="cd-z">-31.15</span></div>
   <div class="row"><span>Yaw:</span><span class="val" id="cd-yaw">0°</span></div>
   <div style="font-size:10px;color:#bfe0ff;margin-top:4px;">Nudge: I/K fwd/back · J/L left/right · U/O up/down</div>
 </div>
@@ -127,32 +111,26 @@
     <button id="controls-toggle" title="Minimize / expand (C)">–</button>
   </div>
   <div id="controls-body">
-
     <div class="tabs">
       <button class="tab-btn active" data-tab="1">Trial 1</button>
       <button class="tab-btn" data-tab="2">Trial 2</button>
     </div>
 
-    <!-- TRIAL 1 -->
     <div class="tab-panel active" id="panel-1">
       <label><span>Map file</span><input type="text" id="t1-map" value="./map.glb"></label>
       <label><span>Target file (overlay)</span><input type="text" id="t1-target" value="./gecko.png"></label>
-
       <div class="section-sep">
         <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn (playerRig position)</div>
         <div class="coord-row">
-          <label><span>X</span><input type="text" id="t1-spawn-x" value="0"></label>
+          <label><span>X</span><input type="text" id="t1-spawn-x" value="-6"></label>
           <label><span>Y (eye height)</span><input type="text" id="t1-spawn-y" value="1.6"></label>
-          <label><span>Z</span><input type="text" id="t1-spawn-z" value="-1.37"></label>
+          <label><span>Z</span><input type="text" id="t1-spawn-z" value="-31.15"></label>
         </div>
         <div class="coord-row" style="margin-top:6px;">
           <label><span>Rotation Y (°)</span><input type="text" id="t1-spawn-rot" value="0"></label>
           <label><span>Forward nudge (m)</span><input type="text" id="t1-spawn-fwd" value="0"></label>
         </div>
-        <button id="preview-toggle-btn" style="width:100%;margin-top:6px;">👁 Preview spawn (off)</button>
-        <div class="hint">Turn Preview ON, nudge with I/K/J/L/U/O until you're facing the right way, then copy the coords here.</div>
       </div>
-
       <label><span>Stimulus scale <span id="t1-scale-val" class="value">1.75×</span></span>
         <input type="range" id="t1-scale" min="0.5" max="2.5" step="0.05" value="1.75"></label>
       <label><span>Gecko opacity <span id="t1-opacity-val" class="value">0.90</span></span>
@@ -169,37 +147,29 @@
         <input type="range" id="t1-speed" min="0.2" max="5" step="0.1" value="1.5"></label>
       <label><span>Trial duration <span id="t1-duration-val" class="value">20 min</span></span>
         <input type="range" id="t1-duration" min="1" max="60" step="1" value="20"></label>
-
       <div class="section-sep">
         <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Per-eye layers (Trial 1)</div>
-        <label style="flex-direction:row;align-items:center;gap:8px;">
-          <input type="checkbox" id="t1-mask-left" checked> Mondrian – LEFT eye</label>
-        <label style="flex-direction:row;align-items:center;gap:8px;">
-          <input type="checkbox" id="t1-mask-right"> Mondrian – RIGHT eye</label>
-        <label style="flex-direction:row;align-items:center;gap:8px;">
-          <input type="checkbox" id="t1-gecko-left"> Gecko – LEFT eye</label>
-        <label style="flex-direction:row;align-items:center;gap:8px;">
-          <input type="checkbox" id="t1-gecko-right" checked> Gecko – RIGHT eye</label>
+        <label style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="t1-mask-left" checked> Mondrian – LEFT eye</label>
+        <label style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="t1-mask-right"> Mondrian – RIGHT eye</label>
+        <label style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="t1-gecko-left"> Gecko – LEFT eye</label>
+        <label style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="t1-gecko-right" checked> Gecko – RIGHT eye</label>
       </div>
     </div>
 
-    <!-- TRIAL 2 -->
     <div class="tab-panel" id="panel-2">
       <label><span>Map file</span><input type="text" id="t2-map" value="./map2.glb"></label>
-
       <div class="section-sep">
         <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn (playerRig position)</div>
         <div class="coord-row">
-          <label><span>X</span><input type="text" id="t2-spawn-x" value="0"></label>
+          <label><span>X</span><input type="text" id="t2-spawn-x" value="-6"></label>
           <label><span>Y (eye height)</span><input type="text" id="t2-spawn-y" value="1.6"></label>
-          <label><span>Z</span><input type="text" id="t2-spawn-z" value="-1.37"></label>
+          <label><span>Z</span><input type="text" id="t2-spawn-z" value="-31.15"></label>
         </div>
         <div class="coord-row" style="margin-top:6px;">
           <label><span>Rotation Y (°)</span><input type="text" id="t2-spawn-rot" value="0"></label>
           <label><span>Forward nudge (m)</span><input type="text" id="t2-spawn-fwd" value="0"></label>
         </div>
       </div>
-
       <label><span>Stimulus scale <span id="t2-scale-val" class="value">1.75×</span></span>
         <input type="range" id="t2-scale" min="0.5" max="2.5" step="0.05" value="1.75"></label>
       <label><span>Flash rate <span id="t2-flash-val" class="value">10 Hz</span></span>
@@ -208,46 +178,30 @@
         <input type="range" id="t2-speed" min="0.2" max="5" step="0.1" value="1.5"></label>
       <label><span>Trial duration <span id="t2-duration-val" class="value">20 min</span></span>
         <input type="range" id="t2-duration" min="1" max="60" step="1" value="20"></label>
-
       <div class="section-sep">
         <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Per-eye layers (Trial 2)</div>
-        <label style="flex-direction:row;align-items:center;gap:8px;">
-          <input type="checkbox" id="t2-mask-left" checked> Mondrian – LEFT eye</label>
-        <label style="flex-direction:row;align-items:center;gap:8px;">
-          <input type="checkbox" id="t2-mask-right"> Mondrian – RIGHT eye</label>
+        <label style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="t2-mask-left" checked> Mondrian – LEFT eye</label>
+        <label style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="t2-mask-right"> Mondrian – RIGHT eye</label>
       </div>
     </div>
 
     <div class="row" style="border-top:1px solid #333;padding-top:8px;">
       <button id="finish-btn">Finish settings</button>
     </div>
-
   </div>
 </div>
 
 <button id="start-btn-floating" disabled>Start trial</button>
-
 <div id="trial-ui"></div>
 
 <script>
 (function () {
-  function show(msg) {
-    var h = document.getElementById('hud');
-    if (h) h.textContent = 'ERROR: ' + msg;
-  }
+  function show(msg) { var h = document.getElementById('hud'); if (h) h.textContent = 'ERROR: ' + msg; }
   window.addEventListener('error', function (e) {
-    show((e.message || 'script error') +
-         (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : ''));
+    show((e.message || 'script error') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : ''));
   });
-  window.addEventListener('unhandledrejection', function (e) {
-    show(String((e.reason && e.reason.message) || e.reason));
-  });
-  setTimeout(function () {
-    var h = document.getElementById('hud');
-    if (h && /initializing/.test(h.textContent)) {
-      h.textContent = 'Still initializing after 6s: three.js may have failed to load.';
-    }
-  }, 6000);
+  window.addEventListener('unhandledrejection', function (e) { show(String((e.reason && e.reason.message) || e.reason)); });
+  setTimeout(function () { var h = document.getElementById('hud'); if (h && /initializing/.test(h.textContent)) h.textContent = 'Still initializing after 6s: three.js may have failed to load.'; }, 6000);
 })();
 </script>
 
@@ -255,32 +209,23 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-// ---------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------
 const LAYER_WORLD = 0, LAYER_GECKO = 1, LAYER_MASK = 2;
-
 const WALL_DISTANCE = 2.7;
 const CURTAIN_YAW = -0.05, CURTAIN_PITCH = -0.08;
 const MOVE_DEADZONE = 0.15, TURN_SPEED = 1.8;
-
 const BASE_GECKO_WIDTH = 0.18, BASE_GECKO_HEIGHT = 0.11;
 const BASE_MASK_SCALE = 1.8;
 const RECTS_PER_UPDATE_MIN = 100, RECTS_PER_UPDATE_MAX = 150;
 const GECKO_TINT = new THREE.Color(0xe8e2d8);
-
 const GECKO_ON_SECONDS = 2.0, GECKO_OFF_SECONDS = 2.0;
 const QUESTION_SECONDS = 20, GAP_SECONDS = 15;
 
-// ---------------------------------------------------------------
-// Trial configs
-// ---------------------------------------------------------------
 function makeTrialConfig(isTrial2) {
   return {
     mapFile: isTrial2 ? './map2.glb' : './map.glb',
     targetFile: isTrial2 ? '' : './gecko.png',
     usesOverlayTarget: !isTrial2,
-    spawn: { x: 0, y: 1.6, z: -1.37, rotY: 0, forward: 0 },
+    spawn: { x: -6, y: 1.6, z: -31.15, rotY: 0, forward: 0 },
     scale: 1.75, opacity: 0.90, blur: 1, cutoff: 255,
     flashHz: 10, ramp: 0.75, speed: 1.5, durationMin: 20,
     maskOnLeft: true, maskOnRight: false,
@@ -289,9 +234,6 @@ function makeTrialConfig(isTrial2) {
 }
 const trialConfigs = [makeTrialConfig(false), makeTrialConfig(true)];
 
-// ---------------------------------------------------------------
-// Globals
-// ---------------------------------------------------------------
 let scene, camera, playerRig, renderer, vrButton, hud;
 let geckoGroup, maskGroup, geckoMesh, geckoMaterial;
 let maskPool = [], maskGeometry;
@@ -313,14 +255,9 @@ let geckoBlurPx = 1, geckoThreshold = 255, flashHz = 10, geckoRampSeconds = 0.75
 let walkSpeed = 1.5, trialDurationMs = 20 * 60 * 1000;
 let maskOnLeft = true, maskOnRight = false, geckoOnLeft = false, geckoOnRight = true;
 
-let previewMode = false;
-
 const keys = {};
 let bgm = null;
 
-// ================================================================
-// Init
-// ================================================================
 function init() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x222222);
@@ -340,6 +277,8 @@ function init() {
   camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 500);
   camera.layers.enable(LAYER_WORLD);
   playerRig.add(camera);
+
+  applySpawnToRig(trialConfigs[0].spawn);
 
   geckoGroup = new THREE.Group();
   geckoGroup.position.set(
@@ -409,98 +348,62 @@ function init() {
   document.getElementById('finish-btn').addEventListener('click', onFinishSettings);
   document.getElementById('start-btn-floating').addEventListener('click', onStartTrial);
 
-  applySpawnToRig(trialConfigs[0].spawn);
   updateCoordsDisplay();
 }
 
-// ---------------------------------------------------------------
-// Audio helpers
-// ---------------------------------------------------------------
 function startBGM() {
   if (!bgm) return;
   bgm.volume = 0.6;
   bgm.play().catch(err => console.warn('[CFS] BGM play blocked:', err));
 }
-
 function stopBGM() {
   if (!bgm) return;
   bgm.pause();
   bgm.currentTime = 0;
 }
 
-// ---------------------------------------------------------------
-// Rig placement
-// ---------------------------------------------------------------
 function applySpawnToRig(spawn) {
   playerRig.position.set(spawn.x, 0, spawn.z);
   playerRig.rotation.set(0, spawn.rotY, 0);
-
   camera.position.set(0, spawn.y, 0);
   camera.rotation.set(0, 0, 0);
-
   if (spawn.forward) {
     const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(0, spawn.rotY, 0));
     playerRig.position.addScaledVector(fwd, spawn.forward);
   }
-
   updateCoordsDisplay();
 }
 
-// ---------------------------------------------------------------
-// Coordinate readout
-// ---------------------------------------------------------------
 function updateCoordsDisplay() {
   const xEl = document.getElementById('cd-x');
   const yEl = document.getElementById('cd-y');
   const zEl = document.getElementById('cd-z');
   const yawEl = document.getElementById('cd-yaw');
   if (!xEl || !playerRig) return;
-
-  const cx = playerRig.position.x + camera.position.x;
-  const cy = playerRig.position.y + camera.position.y;
-  const cz = playerRig.position.z + camera.position.z;
-
-  xEl.textContent = cx.toFixed(2);
-  yEl.textContent = cy.toFixed(2);
-  zEl.textContent = cz.toFixed(2);
-
+  xEl.textContent = playerRig.position.x.toFixed(2);
+  yEl.textContent = (playerRig.position.y + camera.position.y).toFixed(2);
+  zEl.textContent = playerRig.position.z.toFixed(2);
   const deg = ((playerRig.rotation.y * 180 / Math.PI) % 360 + 360) % 360;
   yawEl.textContent = deg.toFixed(0) + '°';
 }
 
-// ---------------------------------------------------------------
-// Keyboard: nudge rig + desktop move
-// ---------------------------------------------------------------
 function onKeyDown(e) {
   const k = e.key.toLowerCase();
   keys[k] = true;
-
   const step = 0.25;
   const yaw = playerRig.rotation.y;
   const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
   const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
   let nudged = false;
-
   if (k === 'i') { playerRig.position.addScaledVector(fwd, step); nudged = true; }
   if (k === 'k') { playerRig.position.addScaledVector(fwd, -step); nudged = true; }
   if (k === 'j') { playerRig.position.addScaledVector(right, -step); nudged = true; }
   if (k === 'l') { playerRig.position.addScaledVector(right, step); nudged = true; }
   if (k === 'u') { playerRig.position.y += step; nudged = true; }
   if (k === 'o') { playerRig.position.y -= step; nudged = true; }
-
-  if (nudged) {
-    updateCoordsDisplay();
-    setHud('Rig = (' +
-      playerRig.position.x.toFixed(2) + ', ' +
-      playerRig.position.y.toFixed(2) + ', ' +
-      playerRig.position.z.toFixed(2) + ')  yaw=' +
-      (playerRig.rotation.y * 180 / Math.PI).toFixed(0) + '°');
-  }
+  if (nudged) updateCoordsDisplay();
 }
 
-// ---------------------------------------------------------------
-// Tabs
-// ---------------------------------------------------------------
 function setupTabs() {
   const tabs = document.querySelectorAll('.tab-btn');
   const panels = document.querySelectorAll('.tab-panel');
@@ -512,14 +415,12 @@ function setupTabs() {
       btn.classList.add('active');
       document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
       const idx = parseInt(btn.dataset.tab, 10) - 1;
+      currentTrialIndex = idx;
       applySpawnToRig(trialConfigs[idx].spawn);
     });
   });
 }
 
-// ---------------------------------------------------------------
-// Controls
-// ---------------------------------------------------------------
 function bindRange(id, setter, fmt) {
   const el = document.getElementById(id);
   const valEl = document.getElementById(id + '-val');
@@ -531,12 +432,10 @@ function bindRange(id, setter, fmt) {
   el.addEventListener('input', apply);
   apply();
 }
-
 function bindCheckbox(id, setter) {
   const el = document.getElementById(id);
   el.addEventListener('change', () => setter(el.checked));
 }
-
 function bindSpawn(prefix, cfg) {
   const xEl = document.getElementById(prefix + '-spawn-x');
   const yEl = document.getElementById(prefix + '-spawn-y');
@@ -549,9 +448,7 @@ function bindSpawn(prefix, cfg) {
     cfg.spawn.z = parseFloat(zEl.value) || 0;
     cfg.spawn.rotY = (parseFloat(rEl.value) || 0) * Math.PI / 180;
     cfg.spawn.forward = parseFloat(fEl.value) || 0;
-    if (currentTrialIndex === trialConfigs.indexOf(cfg)) {
-      applySpawnToRig(cfg.spawn);
-    }
+    applySpawnToRig(cfg.spawn);
   };
   xEl.addEventListener('input', apply);
   yEl.addEventListener('input', apply);
@@ -563,11 +460,9 @@ function bindSpawn(prefix, cfg) {
 
 function setupControls() {
   const t1 = trialConfigs[0], t2 = trialConfigs[1];
-
   document.getElementById('t1-map').addEventListener('input', e => t1.mapFile = e.target.value);
   document.getElementById('t1-target').addEventListener('input', e => t1.targetFile = e.target.value);
   document.getElementById('t2-map').addEventListener('input', e => t2.mapFile = e.target.value);
-
   bindSpawn('t1', t1);
   bindSpawn('t2', t2);
 
@@ -588,7 +483,6 @@ function setupControls() {
   bindRange('t1-ramp',     v => t1.ramp = v, s);
   bindRange('t1-speed',    v => t1.speed = v, ms);
   bindRange('t1-duration', v => t1.durationMin = v, mn);
-
   bindCheckbox('t1-mask-left',   v => t1.maskOnLeft = v);
   bindCheckbox('t1-mask-right',  v => t1.maskOnRight = v);
   bindCheckbox('t1-gecko-left',  v => t1.geckoOnLeft = v);
@@ -598,19 +492,8 @@ function setupControls() {
   bindRange('t2-flash',    v => t2.flashHz = v, hz);
   bindRange('t2-speed',    v => t2.speed = v, ms);
   bindRange('t2-duration', v => t2.durationMin = v, mn);
-
   bindCheckbox('t2-mask-left',   v => t2.maskOnLeft = v);
   bindCheckbox('t2-mask-right',  v => t2.maskOnRight = v);
-
-  const pvBtn = document.getElementById('preview-toggle-btn');
-  pvBtn.addEventListener('click', () => {
-    previewMode = !previewMode;
-    pvBtn.classList.toggle('on', previewMode);
-    pvBtn.textContent = previewMode ? '👁 Preview spawn (ON — nudge with I/K/J/L)' : '👁 Preview spawn (off)';
-    if (previewMode) {
-      applySpawnToRig(trialConfigs[currentTrialIndex].spawn);
-    }
-  });
 
   document.getElementById('controls-toggle').addEventListener('click', () => {
     const c = document.getElementById('controls');
@@ -628,19 +511,9 @@ function setupControls() {
   });
 }
 
-// ---------------------------------------------------------------
-// Finish / Start
-// ---------------------------------------------------------------
 function onFinishSettings() {
   if (settingsLocked) return;
   settingsLocked = true;
-
-  const cfg = trialConfigs[currentTrialIndex];
-  cfg.spawn.x = playerRig.position.x;
-  cfg.spawn.z = playerRig.position.z;
-  cfg.spawn.rotY = playerRig.rotation.y;
-  cfg.spawn.y = camera.position.y;
-
   document.getElementById('controls').classList.add('hidden');
   const sb = document.getElementById('start-btn-floating');
   sb.style.display = 'inline-block';
@@ -677,23 +550,15 @@ function applyTrialConfig(cfg, onReady) {
   geckoOnLeft = cfg.geckoOnLeft;
   geckoOnRight = cfg.geckoOnRight;
   lastLayerSignature = '';
-
   applySpawnToRig(cfg.spawn);
-
   if (geckoMesh) {
     geckoMesh.geometry.dispose();
     geckoMesh.geometry = new THREE.PlaneGeometry(currentGeckoW, currentGeckoH);
   }
   refreshMondrian();
-
-  loadMap(cfg.mapFile, () => {
-    loadTargetForTrial(cfg, onReady);
-  });
+  loadMap(cfg.mapFile, () => { loadTargetForTrial(cfg, onReady); });
 }
 
-// ---------------------------------------------------------------
-// Map loading
-// ---------------------------------------------------------------
 function loadMap(url, onReady) {
   const loader = new GLTFLoader();
   loader.load(url, (gltf) => {
@@ -744,9 +609,6 @@ function disposeObject(obj) {
   });
 }
 
-// ---------------------------------------------------------------
-// Target (overlay) loading
-// ---------------------------------------------------------------
 function loadTargetForTrial(cfg, onReady) {
   if (!cfg.usesOverlayTarget) {
     geckoMesh.visible = false;
@@ -780,13 +642,11 @@ function makeBlurredTexture(img, blurPx) {
   const scale = Math.min(1, MAX_DIM / Math.max(w, h));
   w = Math.max(1, Math.round(w * scale));
   h = Math.max(1, Math.round(h * scale));
-
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(img, 0, 0, w, h);
-
   geckoRawCanvas = canvas;
   geckoUsesFallback = false;
   geckoSourceCanvas = makeCutoutCanvas(canvas, geckoThreshold);
@@ -803,9 +663,8 @@ function makeCutoutCanvas(raw, threshold) {
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i], g = data[i+1], b = data[i+2];
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (lum > threshold) {
-      data[i+3] = 0;
-    } else if (lum > threshold - 30) {
+    if (lum > threshold) { data[i+3] = 0; }
+    else if (lum > threshold - 30) {
       const alpha = Math.max(0, (lum - (threshold - 30)) / 30);
       data[i+3] = Math.floor(255 * (1 - alpha));
     }
@@ -821,7 +680,6 @@ function blurCanvasToTexture(src, blurPx) {
   bctx.clearRect(0, 0, blurred.width, blurred.height);
   bctx.filter = blurPx > 0 ? 'blur(' + blurPx + 'px)' : 'none';
   bctx.drawImage(src, 0, 0);
-
   const tex = new THREE.CanvasTexture(blurred);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.generateMipmaps = true;
@@ -850,9 +708,6 @@ function makeFallbackGeckoTexture() {
   return blurCanvasToTexture(c, geckoBlurPx);
 }
 
-// ---------------------------------------------------------------
-// Mondrian
-// ---------------------------------------------------------------
 const MONDRIAN_COLORS = [
   { color: new THREE.Color(0xffffff), weight: 0.40 },
   { color: new THREE.Color(0x000000), weight: 0.22 },
@@ -927,9 +782,6 @@ function pickMondrianColor(target) {
   target.copy(MONDRIAN_COLORS[0].color);
 }
 
-// ---------------------------------------------------------------
-// XR
-// ---------------------------------------------------------------
 function onEnterVR() {
   if (!('xr' in navigator)) return;
   startBGM();
@@ -943,6 +795,8 @@ function onXRSessionStart() {
   lastFrameTime = 0;
   flashAccumulator = 0;
   lastLayerSignature = '';
+  const cfg = trialConfigs[currentTrialIndex];
+  applySpawnToRig(cfg.spawn);
   setHud('XR active.');
 }
 
@@ -958,29 +812,46 @@ function ensureXRLayers() {
   if (!xrCamera || !xrCamera.cameras || xrCamera.cameras.length < 2) return;
   const leftCam = xrCamera.cameras[0];
   const rightCam = xrCamera.cameras[1];
-
   const leftLayers = [LAYER_WORLD];
   const rightLayers = [LAYER_WORLD];
-
   if (maskOnLeft) leftLayers.push(LAYER_MASK);
   if (maskOnRight) rightLayers.push(LAYER_MASK);
   if (geckoVisible) {
     if (geckoOnLeft) leftLayers.push(LAYER_GECKO);
     if (geckoOnRight) rightLayers.push(LAYER_GECKO);
   }
-
   leftCam.layers.disableAll();
   for (const l of leftLayers) leftCam.layers.enable(l);
   rightCam.layers.disableAll();
   for (const l of rightLayers) rightCam.layers.enable(l);
-
   const sig = leftLayers.join(',') + '|' + rightLayers.join(',');
   if (sig !== lastLayerSignature) lastLayerSignature = sig;
 }
 
 // ---------------------------------------------------------------
-// Input
+// MOVEMENT — walks in the direction you're LOOKING (VR head)
 // ---------------------------------------------------------------
+function getLookYaw() {
+  // In VR, the camera's world orientation comes from the XR camera;
+  // use renderer.xr.getCamera() if available, otherwise camera.
+  let yaw = 0;
+  if (renderer.xr.isPresenting) {
+    const xrCam = renderer.xr.getCamera();
+    if (xrCam) {
+      const q = new THREE.Quaternion();
+      xrCam.getWorldQuaternion(q);
+      const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
+      yaw = e.y;
+    }
+  } else {
+    const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+    yaw = e.y;
+  }
+  // Add the rig's yaw so movement is relative to world
+  yaw += playerRig.rotation.y;
+  return yaw;
+}
+
 function processXRInput(delta) {
   let walkX = 0, walkY = 0, turn = 0;
 
@@ -994,8 +865,12 @@ function processXRInput(delta) {
           let ax = axes[0], ay = axes[1];
           if (Math.abs(ax) < MOVE_DEADZONE) ax = 0;
           if (Math.abs(ay) < MOVE_DEADZONE) ay = 0;
-          if (src.handedness === 'left') { walkX = ax; walkY = ay; }
-          else if (src.handedness === 'right') { turn = ax; }
+          if (src.handedness === 'left') {
+            walkX = ax;
+            walkY = ay;
+          } else if (src.handedness === 'right') {
+            turn = ax;
+          }
         }
       }
     }
@@ -1009,7 +884,7 @@ function processXRInput(delta) {
   }
 
   if (walkX !== 0 || walkY !== 0) {
-    const yaw = playerRig.rotation.y;
+    const yaw = getLookYaw();
     const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
     const move = new THREE.Vector3()
@@ -1029,9 +904,6 @@ function processXRInput(delta) {
   }
 }
 
-// ---------------------------------------------------------------
-// Render loop
-// ---------------------------------------------------------------
 function render(time) {
   if (lastFrameTime === 0) lastFrameTime = time;
   const deltaMs = Math.min(time - lastFrameTime, 100);
@@ -1067,6 +939,10 @@ function render(time) {
   processXRInput(deltaSec);
 
   if (renderer.xr.isPresenting) {
+    camera.position.y = trialConfigs[currentTrialIndex].spawn.y;
+  }
+
+  if (renderer.xr.isPresenting) {
     ensureXRLayers();
   } else {
     camera.layers.disableAll();
@@ -1075,7 +951,6 @@ function render(time) {
     if (geckoVisible) camera.layers.enable(LAYER_GECKO);
   }
 
-  // Trial timing
   if (trialState === 'running') {
     trialElapsed += deltaMs;
     if (trialElapsed >= trialDurationMs) {
@@ -1139,9 +1014,6 @@ function setHud(msg) {
   console.log('[CFS] ' + msg);
 }
 
-// ---------------------------------------------------------------
-// Trial UI
-// ---------------------------------------------------------------
 function showQuestionUI(title, question, options) {
   const el = document.getElementById('trial-ui');
   el.style.display = 'block';
@@ -1189,9 +1061,6 @@ function hideTrialUI() {
   el.style.display = 'none';
 }
 
-// ================================================================
-// Start
-// ================================================================
 init();
 </script>
 </body>
