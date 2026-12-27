@@ -107,7 +107,7 @@
       <label><span>Gecko ramp <span id="t1-ramp-val" class="value"></span></span>
         <input type="range" id="t1-ramp" min="0" max="1" step="0.05" value="0.75"></label>
       <label><span>Walk speed <span id="t1-speed-val" class="value"></span></span>
-        <input type="range" id="t1-speed" min="0.2" max="5" step="0.1" value="1.5"></label>
+        <input type="range" id="t1-speed" min="0.2" max="5" step="0.1" value="0.7"></label>
       <label><span>Trial duration <span id="t1-duration-val" class="value"></span></span>
         <input type="range" id="t1-duration" min="1" max="60" step="1" value="20"></label>
       <div class="sep">Per-eye layers (Trial 1)</div>
@@ -134,7 +134,7 @@
       <label><span>Flash rate <span id="t2-flash-val" class="value"></span></span>
         <input type="range" id="t2-flash" min="1" max="20" step="1" value="10"></label>
       <label><span>Walk speed <span id="t2-speed-val" class="value"></span></span>
-        <input type="range" id="t2-speed" min="0.2" max="5" step="0.1" value="1.5"></label>
+        <input type="range" id="t2-speed" min="0.2" max="5" step="0.1" value="0.7"></label>
       <label><span>Trial duration <span id="t2-duration-val" class="value"></span></span>
         <input type="range" id="t2-duration" min="1" max="60" step="1" value="20"></label>
       <div class="sep">Per-eye layers (Trial 2)</div>
@@ -183,7 +183,7 @@ function makeTrialConfig(mapFile, targetFile) {
     mapFile, targetFile,
     spawn: { x: 0, y: 1.6, z: -1.37, rotY: 0, forward: 0 },
     scale: 1.75, opacity: 0.9, blur: 1, cutoff: 255,
-    flashHz: 10, ramp: 0.75, speed: 1.5, durationMin: 20,
+    flashHz: 10, ramp: 0.75, speed: 0.7, durationMin: 20,
     maskOnLeft: true, maskOnRight: false, geckoOnLeft: false, geckoOnRight: true
   };
 }
@@ -679,7 +679,7 @@ async function enterParticipantView() {
       renderer.xr.setFramebufferScaleFactor(native * XR_QUALITY);
       prepareParticipantView();
       await renderer.xr.setSession(session);
-      setStatus('Participant view (VR). Left stick = walk, right stick = turn.');
+      setStatus('Participant view (VR). Turn your head to steer; push a stick to walk.');
     } else {
       playAudio();
       prepareParticipantView();
@@ -720,17 +720,15 @@ function stick(gamepad) {
 function processMovement(dt) {
   let x = 0, y = 0, turn = 0;
   if (renderer.xr.isPresenting) {
-    let rightY = 0;
+    // No stick turning in VR: the participant turns with their head.
+    // Either stick walks (left takes priority).
+    let right = { x: 0, y: 0 };
     for (const src of renderer.xr.getSession().inputSources) {
       if (!src.gamepad) continue;
-      const s = stick(src.gamepad);
-      if (src.handedness === 'left') { x = s.x; y = s.y; }
-      else if (src.handedness === 'right') {
-        rightY = s.y;
-        if (Math.abs(s.x) > Math.abs(s.y)) turn = s.x;
-      }
+      if (src.handedness === 'left') ({ x, y } = stick(src.gamepad));
+      else if (src.handedness === 'right') right = stick(src.gamepad);
     }
-    if (x === 0 && y === 0 && turn === 0) y = rightY;
+    if (!x && !y) ({ x, y } = right);
   } else {
     if (keys.w) y = -1;
     if (keys.s) y = 1;
