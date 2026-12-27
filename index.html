@@ -99,6 +99,8 @@
 </head>
 <body>
 
+<audio id="bgm" src="/audio.mp3" loop></audio>
+
 <button id="vr-button">ENTER VR EXPERIMENT</button>
 <div id="hud">Status: initializing…</div>
 
@@ -106,8 +108,8 @@
   <div class="title">📍 Current Position</div>
   <div class="row"><span>X:</span><span class="val" id="cd-x">-6.00</span></div>
   <div class="row"><span>Y:</span><span class="val" id="cd-y">1.60</span></div>
-  <div class="row"><span>Z:</span><span class="val" id="cd-z">-32.50</span></div>
-  <div class="row"><span>Yaw:</span><span class="val" id="cd-yaw">180°</span></div>
+  <div class="row"><span>Z:</span><span class="val" id="cd-z">-31.15</span></div>
+  <div class="row"><span>Yaw:</span><span class="val" id="cd-yaw">0°</span></div>
   <div style="font-size:10px;color:#bfe0ff;margin-top:4px;">Nudge: I/K fwd/back · J/L left/right · U/O up/down</div>
 </div>
 
@@ -133,10 +135,10 @@
         <div class="coord-row">
           <label><span>X</span><input type="text" id="t1-spawn-x" value="-6"></label>
           <label><span>Y (eye height)</span><input type="text" id="t1-spawn-y" value="1.6"></label>
-          <label><span>Z</span><input type="text" id="t1-spawn-z" value="-32.5"></label>
+          <label><span>Z</span><input type="text" id="t1-spawn-z" value="-31.15"></label>
         </div>
         <div class="coord-row" style="margin-top:6px;">
-          <label><span>Rotation Y (°)</span><input type="text" id="t1-spawn-rot" value="180"></label>
+          <label><span>Rotation Y (°)</span><input type="text" id="t1-spawn-rot" value="0"></label>
           <label><span>Forward nudge (m)</span><input type="text" id="t1-spawn-fwd" value="0"></label>
         </div>
         <div class="hint">Increase "Forward nudge" to move a bit more forward in the direction you face.</div>
@@ -181,10 +183,10 @@
         <div class="coord-row">
           <label><span>X</span><input type="text" id="t2-spawn-x" value="-6"></label>
           <label><span>Y (eye height)</span><input type="text" id="t2-spawn-y" value="1.6"></label>
-          <label><span>Z</span><input type="text" id="t2-spawn-z" value="-32.5"></label>
+          <label><span>Z</span><input type="text" id="t2-spawn-z" value="-31.15"></label>
         </div>
         <div class="coord-row" style="margin-top:6px;">
-          <label><span>Rotation Y (°)</span><input type="text" id="t2-spawn-rot" value="180"></label>
+          <label><span>Rotation Y (°)</span><input type="text" id="t2-spawn-rot" value="0"></label>
           <label><span>Forward nudge (m)</span><input type="text" id="t2-spawn-fwd" value="0"></label>
         </div>
       </div>
@@ -269,7 +271,7 @@ function makeTrialConfig(isTrial2) {
     mapFile: isTrial2 ? './map2.glb' : './map.glb',
     targetFile: isTrial2 ? '' : './gecko.png',
     usesOverlayTarget: !isTrial2,
-    spawn: { x: -6, y: 1.6, z: -32.5, rotY: Math.PI, forward: 0 },
+    spawn: { x: -6, y: 1.6, z: -31.15, rotY: 0, forward: 0 },
     scale: 1.75, opacity: 0.90, blur: 1, cutoff: 255,
     flashHz: 10, ramp: 0.75, speed: 1.5, durationMin: 20,
     maskOnLeft: true, maskOnRight: false,
@@ -302,9 +304,10 @@ let geckoBlurPx = 1, geckoThreshold = 255, flashHz = 10, geckoRampSeconds = 0.75
 let walkSpeed = 1.5, trialDurationMs = 20 * 60 * 1000;
 let maskOnLeft = true, maskOnRight = false, geckoOnLeft = false, geckoOnRight = true;
 
-let lockedEyeY = 1.6;
-
 const keys = {};
+
+// Audio
+let bgm = null;
 
 // ================================================================
 // Init
@@ -313,17 +316,17 @@ function init() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x222222);
 
-  // Lowered lights
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x333333, 0.5));
-  const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+  // Brighter lights
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.0));
+  const dir = new THREE.DirectionalLight(0xffffff, 1.1);
   dir.position.set(5, 10, 7);
   scene.add(dir);
-  const dir2 = new THREE.DirectionalLight(0xffffff, 0.3);
+  const dir2 = new THREE.DirectionalLight(0xffffff, 0.5);
   dir2.position.set(-5, 8, -7);
   scene.add(dir2);
-  scene.add(new THREE.AmbientLight(0xffffff, 0.15));
+  scene.add(new THREE.AmbientLight(0xffffff, 0.35));
 
-  // Player rig = camera parent. Move the rig to move the player.
+  // Player rig (camera parent) — required for VR positioning
   playerRig = new THREE.Group();
   scene.add(playerRig);
 
@@ -331,7 +334,6 @@ function init() {
   camera.layers.enable(LAYER_WORLD);
   playerRig.add(camera);
 
-  // Apply Trial 1 spawn to rig
   applySpawnToRig(trialConfigs[0].spawn);
 
   // Head-locked stimulus groups (children of camera)
@@ -370,8 +372,11 @@ function init() {
   renderer.xr.enabled = true;
   renderer.xr.setFramebufferScaleFactor(1.5);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.85;
+  renderer.toneMappingExposure = 1.0;
   document.body.appendChild(renderer.domElement);
+
+  // Background music element
+  bgm = document.getElementById('bgm');
 
   loadMap(trialConfigs[0].mapFile, () => {});
   loadTargetForTrial(trialConfigs[0], () => {});
@@ -405,23 +410,35 @@ function init() {
 }
 
 // ---------------------------------------------------------------
+// Audio helpers
+// ---------------------------------------------------------------
+function startBGM() {
+  if (!bgm) return;
+  bgm.volume = 0.6;
+  bgm.play().catch(err => console.warn('[CFS] BGM play blocked:', err));
+}
+
+function stopBGM() {
+  if (!bgm) return;
+  bgm.pause();
+  bgm.currentTime = 0;
+}
+
+// ---------------------------------------------------------------
 // Rig placement
 // ---------------------------------------------------------------
 function applySpawnToRig(spawn) {
-  // Rig carries X/Z position and yaw. Camera local Y = eye height.
   playerRig.position.set(spawn.x, 0, spawn.z);
   playerRig.rotation.set(0, spawn.rotY, 0);
 
   camera.position.set(0, spawn.y, 0);
   camera.rotation.set(0, 0, 0);
 
-  // Forward nudge along facing direction
   if (spawn.forward) {
     const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(0, spawn.rotY, 0));
     playerRig.position.addScaledVector(fwd, spawn.forward);
   }
 
-  lockedEyeY = spawn.y;
   updateCoordsDisplay();
 }
 
@@ -435,7 +452,6 @@ function updateCoordsDisplay() {
   const yawEl = document.getElementById('cd-yaw');
   if (!xEl || !playerRig) return;
 
-  // Show the combined world position of the camera (rig + local eye height)
   const cx = playerRig.position.x + camera.position.x;
   const cy = playerRig.position.y + camera.position.y;
   const cz = playerRig.position.z + camera.position.z;
@@ -455,7 +471,6 @@ function onKeyDown(e) {
   const k = e.key.toLowerCase();
   keys[k] = true;
 
-  // Live rig nudge (works in VR too)
   const step = 0.25;
   const yaw = playerRig.rotation.y;
   const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -490,7 +505,6 @@ function setupTabs() {
       panels.forEach(p => p.classList.remove('active'));
       btn.classList.add('active');
       document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
-      // Preview that trial's spawn immediately
       const idx = parseInt(btn.dataset.tab, 10) - 1;
       applySpawnToRig(trialConfigs[idx].spawn);
     });
@@ -530,7 +544,6 @@ function bindSpawn(prefix, cfg) {
     cfg.spawn.rotY = (parseFloat(rEl.value) || 0) * Math.PI / 180;
     cfg.spawn.forward = parseFloat(fEl.value) || 0;
 
-    // Live preview only if this config is currently displayed
     if (currentTrialIndex === trialConfigs.indexOf(cfg)) {
       applySpawnToRig(cfg.spawn);
     }
@@ -615,6 +628,10 @@ function onFinishSettings() {
 
 function onStartTrial() {
   if (!settingsLocked || trialState !== 'idle') return;
+
+  // Unlock audio here (user gesture)
+  startBGM();
+
   currentTrialIndex = 0;
   applyTrialConfig(trialConfigs[0], () => {
     trialState = 'running';
@@ -896,6 +913,8 @@ function pickMondrianColor(target) {
 // ---------------------------------------------------------------
 function onEnterVR() {
   if (!('xr' in navigator)) return;
+  // Unlock audio on VR click too
+  startBGM();
   navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] })
     .then(session => { renderer.xr.setSession(session); })
     .catch(err => setHud('XR failed: ' + err.message));
@@ -942,7 +961,7 @@ function ensureXRLayers() {
 }
 
 // ---------------------------------------------------------------
-// Input + keep camera at eye height
+// Input
 // ---------------------------------------------------------------
 function processXRInput(delta) {
   let walkX = 0, walkY = 0, turn = 0;
@@ -1082,6 +1101,7 @@ function render(time) {
         });
       } else {
         trialState = 'done';
+        stopBGM();
         setHud('All trials complete.');
       }
     }
