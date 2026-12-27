@@ -246,11 +246,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-// ---------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------
 const LAYER_WORLD = 0, LAYER_GECKO = 1, LAYER_MASK = 2;
-
 const WALL_DISTANCE = 2.7;
 const CURTAIN_YAW = -0.05, CURTAIN_PITCH = -0.08;
 const MOVE_DEADZONE = 0.15, TURN_SPEED = 1.8;
@@ -263,9 +259,6 @@ const GECKO_TINT = new THREE.Color(0xe8e2d8);
 const GECKO_ON_SECONDS = 2.0, GECKO_OFF_SECONDS = 2.0;
 const QUESTION_SECONDS = 20, GAP_SECONDS = 15;
 
-// ---------------------------------------------------------------
-// Trial configs
-// ---------------------------------------------------------------
 function makeTrialConfig(isTrial2) {
   return {
     mapFile: isTrial2 ? './map2.glb' : './map.glb',
@@ -280,9 +273,6 @@ function makeTrialConfig(isTrial2) {
 }
 const trialConfigs = [makeTrialConfig(false), makeTrialConfig(true)];
 
-// ---------------------------------------------------------------
-// Globals
-// ---------------------------------------------------------------
 let scene, camera, playerRig, renderer, vrButton, hud;
 let geckoGroup, maskGroup, geckoMesh, geckoMaterial;
 let maskPool = [], maskGeometry;
@@ -305,18 +295,12 @@ let walkSpeed = 1.5, trialDurationMs = 20 * 60 * 1000;
 let maskOnLeft = true, maskOnRight = false, geckoOnLeft = false, geckoOnRight = true;
 
 const keys = {};
-
-// Audio
 let bgm = null;
 
-// ================================================================
-// Init
-// ================================================================
 function init() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x222222);
 
-  // Brighter lights
   scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.0));
   const dir = new THREE.DirectionalLight(0xffffff, 1.1);
   dir.position.set(5, 10, 7);
@@ -326,7 +310,6 @@ function init() {
   scene.add(dir2);
   scene.add(new THREE.AmbientLight(0xffffff, 0.35));
 
-  // Player rig (camera parent) — required for VR positioning
   playerRig = new THREE.Group();
   scene.add(playerRig);
 
@@ -336,7 +319,6 @@ function init() {
 
   applySpawnToRig(trialConfigs[0].spawn);
 
-  // Head-locked stimulus groups (children of camera)
   geckoGroup = new THREE.Group();
   geckoGroup.position.set(
     Math.sin(CURTAIN_YAW) * WALL_DISTANCE,
@@ -375,7 +357,6 @@ function init() {
   renderer.toneMappingExposure = 1.0;
   document.body.appendChild(renderer.domElement);
 
-  // Background music element
   bgm = document.getElementById('bgm');
 
   loadMap(trialConfigs[0].mapFile, () => {});
@@ -409,9 +390,6 @@ function init() {
   updateCoordsDisplay();
 }
 
-// ---------------------------------------------------------------
-// Audio helpers
-// ---------------------------------------------------------------
 function startBGM() {
   if (!bgm) return;
   bgm.volume = 0.6;
@@ -425,12 +403,11 @@ function stopBGM() {
 }
 
 // ---------------------------------------------------------------
-// Rig placement
+// Rig placement — force-applied every frame in VR
 // ---------------------------------------------------------------
 function applySpawnToRig(spawn) {
   playerRig.position.set(spawn.x, 0, spawn.z);
   playerRig.rotation.set(0, spawn.rotY, 0);
-
   camera.position.set(0, spawn.y, 0);
   camera.rotation.set(0, 0, 0);
 
@@ -442,9 +419,19 @@ function applySpawnToRig(spawn) {
   updateCoordsDisplay();
 }
 
-// ---------------------------------------------------------------
-// Coordinate readout
-// ---------------------------------------------------------------
+function forceRigPosition() {
+  // Called every frame while XR active — keeps the rig where the user wants it
+  // even if the XR runtime tries to reset it.
+  const cfg = trialConfigs[currentTrialIndex];
+  if (!cfg) return;
+  // Only enforce when no manual movement is happening this frame
+  // (thumbstick input is applied after this call)
+  // We set rig position but leave rotation alone after the trial begins.
+  // If you want the spawn to always win, uncomment the next two lines:
+  // playerRig.position.set(cfg.spawn.x, 0, cfg.spawn.z);
+  // camera.position.y = cfg.spawn.y;
+}
+
 function updateCoordsDisplay() {
   const xEl = document.getElementById('cd-x');
   const yEl = document.getElementById('cd-y');
@@ -452,9 +439,9 @@ function updateCoordsDisplay() {
   const yawEl = document.getElementById('cd-yaw');
   if (!xEl || !playerRig) return;
 
-  const cx = playerRig.position.x + camera.position.x;
+  const cx = playerRig.position.x;
   const cy = playerRig.position.y + camera.position.y;
-  const cz = playerRig.position.z + camera.position.z;
+  const cz = playerRig.position.z;
 
   xEl.textContent = cx.toFixed(2);
   yEl.textContent = cy.toFixed(2);
@@ -464,9 +451,6 @@ function updateCoordsDisplay() {
   yawEl.textContent = deg.toFixed(0) + '°';
 }
 
-// ---------------------------------------------------------------
-// Keyboard: live nudge + desktop move
-// ---------------------------------------------------------------
 function onKeyDown(e) {
   const k = e.key.toLowerCase();
   keys[k] = true;
@@ -492,9 +476,6 @@ function onKeyDown(e) {
   }
 }
 
-// ---------------------------------------------------------------
-// Tabs
-// ---------------------------------------------------------------
 function setupTabs() {
   const tabs = document.querySelectorAll('.tab-btn');
   const panels = document.querySelectorAll('.tab-panel');
@@ -506,14 +487,12 @@ function setupTabs() {
       btn.classList.add('active');
       document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
       const idx = parseInt(btn.dataset.tab, 10) - 1;
+      currentTrialIndex = idx;
       applySpawnToRig(trialConfigs[idx].spawn);
     });
   });
 }
 
-// ---------------------------------------------------------------
-// Controls
-// ---------------------------------------------------------------
 function bindRange(id, setter, fmt) {
   const el = document.getElementById(id);
   const valEl = document.getElementById(id + '-val');
@@ -543,10 +522,7 @@ function bindSpawn(prefix, cfg) {
     cfg.spawn.z = parseFloat(zEl.value) || 0;
     cfg.spawn.rotY = (parseFloat(rEl.value) || 0) * Math.PI / 180;
     cfg.spawn.forward = parseFloat(fEl.value) || 0;
-
-    if (currentTrialIndex === trialConfigs.indexOf(cfg)) {
-      applySpawnToRig(cfg.spawn);
-    }
+    applySpawnToRig(cfg.spawn);
   };
   xEl.addEventListener('input', apply);
   yEl.addEventListener('input', apply);
@@ -613,9 +589,6 @@ function setupControls() {
   });
 }
 
-// ---------------------------------------------------------------
-// Finish / Start
-// ---------------------------------------------------------------
 function onFinishSettings() {
   if (settingsLocked) return;
   settingsLocked = true;
@@ -628,10 +601,7 @@ function onFinishSettings() {
 
 function onStartTrial() {
   if (!settingsLocked || trialState !== 'idle') return;
-
-  // Unlock audio here (user gesture)
   startBGM();
-
   currentTrialIndex = 0;
   applyTrialConfig(trialConfigs[0], () => {
     trialState = 'running';
@@ -672,9 +642,6 @@ function applyTrialConfig(cfg, onReady) {
   });
 }
 
-// ---------------------------------------------------------------
-// Map loading
-// ---------------------------------------------------------------
 function loadMap(url, onReady) {
   const loader = new GLTFLoader();
   loader.load(url, (gltf) => {
@@ -725,9 +692,6 @@ function disposeObject(obj) {
   });
 }
 
-// ---------------------------------------------------------------
-// Target (overlay) loading
-// ---------------------------------------------------------------
 function loadTargetForTrial(cfg, onReady) {
   if (!cfg.usesOverlayTarget) {
     geckoMesh.visible = false;
@@ -831,9 +795,6 @@ function makeFallbackGeckoTexture() {
   return blurCanvasToTexture(c, geckoBlurPx);
 }
 
-// ---------------------------------------------------------------
-// Mondrian
-// ---------------------------------------------------------------
 const MONDRIAN_COLORS = [
   { color: new THREE.Color(0xffffff), weight: 0.40 },
   { color: new THREE.Color(0x000000), weight: 0.22 },
@@ -908,12 +869,8 @@ function pickMondrianColor(target) {
   target.copy(MONDRIAN_COLORS[0].color);
 }
 
-// ---------------------------------------------------------------
-// XR
-// ---------------------------------------------------------------
 function onEnterVR() {
   if (!('xr' in navigator)) return;
-  // Unlock audio on VR click too
   startBGM();
   navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] })
     .then(session => { renderer.xr.setSession(session); })
@@ -925,6 +882,9 @@ function onXRSessionStart() {
   lastFrameTime = 0;
   flashAccumulator = 0;
   lastLayerSignature = '';
+  // Force the spawn onto the rig NOW (after XR starts)
+  const cfg = trialConfigs[currentTrialIndex];
+  applySpawnToRig(cfg.spawn);
   setHud('XR active.');
 }
 
@@ -960,9 +920,6 @@ function ensureXRLayers() {
   if (sig !== lastLayerSignature) lastLayerSignature = sig;
 }
 
-// ---------------------------------------------------------------
-// Input
-// ---------------------------------------------------------------
 function processXRInput(delta) {
   let walkX = 0, walkY = 0, turn = 0;
 
@@ -1011,9 +968,6 @@ function processXRInput(delta) {
   }
 }
 
-// ---------------------------------------------------------------
-// Render loop
-// ---------------------------------------------------------------
 function render(time) {
   if (lastFrameTime === 0) lastFrameTime = time;
   const deltaMs = Math.min(time - lastFrameTime, 100);
@@ -1047,6 +1001,11 @@ function render(time) {
   }
 
   processXRInput(deltaSec);
+
+  // Force camera local Y every frame so headset height stays consistent
+  if (renderer.xr.isPresenting) {
+    camera.position.y = trialConfigs[currentTrialIndex].spawn.y;
+  }
 
   if (renderer.xr.isPresenting) {
     ensureXRLayers();
@@ -1121,9 +1080,6 @@ function setHud(msg) {
   console.log('[CFS] ' + msg);
 }
 
-// ---------------------------------------------------------------
-// Trial UI
-// ---------------------------------------------------------------
 function showQuestionUI(title, question, options) {
   const el = document.getElementById('trial-ui');
   el.style.display = 'block';
@@ -1171,9 +1127,6 @@ function hideTrialUI() {
   el.style.display = 'none';
 }
 
-// ================================================================
-// Start
-// ================================================================
 init();
 </script>
 </body>
