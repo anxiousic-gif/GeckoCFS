@@ -12,7 +12,6 @@
                padding:12px 24px; font-size:18px; background:#0078d4; color:#fff; border:none;
                border-radius:4px; cursor:pointer; z-index:999; }
   #vr-button:disabled { background:#555; cursor:not-allowed; }
-
   #controls {
     position:absolute; bottom:20px; left:20px; z-index:1000;
     background:rgba(20,20,20,.9); padding:14px 18px; border-radius:12px;
@@ -234,7 +233,9 @@ let maskOnLeft = true, maskOnRight = false, geckoOnLeft = false, geckoOnRight = 
 
 const keys = {};
 
-init();
+// ================================================================
+// init is called at the VERY BOTTOM of this module
+// ================================================================
 
 function init() {
   scene = new THREE.Scene();
@@ -305,7 +306,6 @@ function init() {
 
   setupTabs();
   setupControls();
-  setupTrialUI();
 
   document.getElementById('finish-btn').addEventListener('click', onFinishSettings);
   document.getElementById('start-btn').addEventListener('click', onStartTrial);
@@ -325,7 +325,7 @@ function setupTabs() {
   });
 }
 
-function bindRange(id, cfgGetter, setter, fmt) {
+function bindRange(id, setter, fmt) {
   const el = document.getElementById(id);
   const valEl = document.getElementById(id + '-val');
   const apply = () => {
@@ -358,29 +358,27 @@ function setupControls() {
   const op = v => v.toFixed(2);
   const ct = v => v.toFixed(0);
 
-  // Trial 1
-  bindRange('t1-scale',    null, v => t1.scale = v, sc);
-  bindRange('t1-opacity',  null, v => t1.opacity = v, op);
-  bindRange('t1-blur',     null, v => t1.blur = v, px);
-  bindRange('t1-cutoff',   null, v => t1.cutoff = v, ct);
-  bindRange('t1-flash',    null, v => t1.flashHz = v, hz);
-  bindRange('t1-ramp',     null, v => t1.ramp = v, s);
-  bindRange('t1-speed',    null, v => t1.speed = v, ms);
-  bindRange('t1-duration', null, v => t1.durationMin = v, mn);
+  bindRange('t1-scale',    v => t1.scale = v, sc);
+  bindRange('t1-opacity',  v => t1.opacity = v, op);
+  bindRange('t1-blur',     v => t1.blur = v, px);
+  bindRange('t1-cutoff',   v => t1.cutoff = v, ct);
+  bindRange('t1-flash',    v => t1.flashHz = v, hz);
+  bindRange('t1-ramp',     v => t1.ramp = v, s);
+  bindRange('t1-speed',    v => t1.speed = v, ms);
+  bindRange('t1-duration', v => t1.durationMin = v, mn);
 
-  bindCheckbox('t1-mask-left',  v => t1.maskOnLeft = v);
-  bindCheckbox('t1-mask-right', v => t1.maskOnRight = v);
-  bindCheckbox('t1-gecko-left', v => t1.geckoOnLeft = v);
-  bindCheckbox('t1-gecko-right',v => t1.geckoOnRight = v);
+  bindCheckbox('t1-mask-left',   v => t1.maskOnLeft = v);
+  bindCheckbox('t1-mask-right',  v => t1.maskOnRight = v);
+  bindCheckbox('t1-gecko-left',  v => t1.geckoOnLeft = v);
+  bindCheckbox('t1-gecko-right', v => t1.geckoOnRight = v);
 
-  // Trial 2
-  bindRange('t2-scale',    null, v => t2.scale = v, sc);
-  bindRange('t2-flash',    null, v => t2.flashHz = v, hz);
-  bindRange('t2-speed',    null, v => t2.speed = v, ms);
-  bindRange('t2-duration', null, v => t2.durationMin = v, mn);
+  bindRange('t2-scale',    v => t2.scale = v, sc);
+  bindRange('t2-flash',    v => t2.flashHz = v, hz);
+  bindRange('t2-speed',    v => t2.speed = v, ms);
+  bindRange('t2-duration', v => t2.durationMin = v, mn);
 
-  bindCheckbox('t2-mask-left',  v => t2.maskOnLeft = v);
-  bindCheckbox('t2-mask-right', v => t2.maskOnRight = v);
+  bindCheckbox('t2-mask-left',   v => t2.maskOnLeft = v);
+  bindCheckbox('t2-mask-right',  v => t2.maskOnRight = v);
 }
 
 function onFinishSettings() {
@@ -657,7 +655,7 @@ function pickMondrianColor(target) {
 function onEnterVR() {
   if (!('xr' in navigator)) return;
   navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] })
-    .then(session => { xrSession = session; renderer.xr.setSession(session); })
+    .then(session => { renderer.xr.setSession(session); })
     .catch(err => setHud('XR failed: ' + err.message));
 }
 
@@ -702,32 +700,24 @@ function ensureXRLayers() {
 }
 
 function processXRInput(delta) {
-  if (!renderer.xr.isPresenting) return;
-  const session = renderer.xr.getSession();
-  if (!session) return;
-
   let walkX = 0, walkY = 0, turn = 0;
 
-  for (const src of session.inputSources) {
-    if (!src.gamepad) continue;
-    const axes = src.gamepad.axes;
-    const hand = src.handedness;
-    if (axes.length >= 2) {
-      const ax = axes[0], ay = axes[1];
-      if (Math.abs(ax) < MOVE_DEADZONE) ax = 0;
-      if (Math.abs(ay) < MOVE_DEADZONE) ay = 0;
-
-      if (hand === 'left') {
-        walkX = ax;
-        walkY = ay;
-      } else if (hand === 'right') {
-        turn = ax;
+  if (renderer.xr.isPresenting) {
+    const session = renderer.xr.getSession();
+    if (session) {
+      for (const src of session.inputSources) {
+        if (!src.gamepad) continue;
+        const axes = src.gamepad.axes;
+        if (axes.length >= 2) {
+          let ax = axes[0], ay = axes[1];
+          if (Math.abs(ax) < MOVE_DEADZONE) ax = 0;
+          if (Math.abs(ay) < MOVE_DEADZONE) ay = 0;
+          if (src.handedness === 'left') { walkX = ax; walkY = ay; }
+          else if (src.handedness === 'right') { turn = ax; }
+        }
       }
     }
-  }
-
-  // Desktop fallback
-  if (!renderer.xr.isPresenting) {
+  } else {
     if (keys['w']) walkY = -1;
     if (keys['s']) walkY = 1;
     if (keys['a']) walkX = -1;
@@ -805,7 +795,7 @@ function render(time) {
     if (geckoVisible) camera.layers.enable(LAYER_GECKO);
   }
 
-  // Trial timer
+  // Trial timing
   if (trialState === 'running') {
     trialElapsed += deltaMs;
     if (trialElapsed >= trialDurationMs) {
@@ -835,8 +825,8 @@ function render(time) {
     }
   } else if (trialState === 'gap') {
     gapTimer -= deltaMs;
+    updateTimerUI(gapTimer);
     if (gapTimer <= 0) {
-      trialState = 'done';
       hideTrialUI();
       if (currentTrialIndex === 0) {
         currentTrialIndex = 1;
@@ -848,6 +838,7 @@ function render(time) {
           setHud('Trial 2 started.');
         });
       } else {
+        trialState = 'done';
         setHud('All trials complete.');
       }
     }
@@ -865,11 +856,6 @@ function onResize() {
 function setHud(msg) {
   if (hud) hud.textContent = 'Status: ' + msg;
   console.log('[CFS] ' + msg);
-}
-
-// ---------------- Trial UI (desktop DOM, also shown as overlay) ----------------
-function setupTrialUI() {
-  // nothing to init here
 }
 
 function showQuestionUI(title, question, options) {
@@ -918,6 +904,11 @@ function hideTrialUI() {
   const el = document.getElementById('trial-ui');
   el.style.display = 'none';
 }
+
+// ================================================================
+// Called at the VERY END so all consts/functions are initialized
+// ================================================================
+init();
 </script>
 </body>
 </html>
