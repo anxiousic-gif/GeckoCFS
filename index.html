@@ -52,6 +52,8 @@
   .tab-panel { display:none; flex-direction:column; gap:9px; }
   .tab-panel.active { display:flex; }
   .section-sep { border-top:1px solid #333; padding-top:8px; margin-top:2px; }
+  .coord-row { display:flex; gap:6px; }
+  .coord-row input { width:100%; }
 
   #trial-ui {
     position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
@@ -97,6 +99,16 @@
       <label><span>Map file</span><input type="text" id="t1-map" value="./map.glb"></label>
       <label><span>Target file (overlay)</span><input type="text" id="t1-target" value="./gecko.png">
         <span class="hint">Image png/jpg shown head-locked on the non-mask eye</span></label>
+
+      <div class="section-sep">
+        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn (Three.js coords)</div>
+        <div class="coord-row">
+          <label style="flex:1"><span>X</span><input type="text" id="t1-spawn-x" value="-6"></label>
+          <label style="flex:1"><span>Y</span><input type="text" id="t1-spawn-y" value="1.6"></label>
+          <label style="flex:1"><span>Z</span><input type="text" id="t1-spawn-z" value="-31.15"></label>
+        </div>
+      </div>
+
       <label><span>Stimulus scale <span id="t1-scale-val" class="value">1.75×</span></span>
         <input type="range" id="t1-scale" min="0.5" max="2.5" step="0.05" value="1.75"></label>
       <label><span>Gecko opacity <span id="t1-opacity-val" class="value">0.90</span></span>
@@ -113,6 +125,7 @@
         <input type="range" id="t1-speed" min="0.2" max="5" step="0.1" value="1.5"></label>
       <label><span>Trial duration <span id="t1-duration-val" class="value">20 min</span></span>
         <input type="range" id="t1-duration" min="1" max="60" step="1" value="20"></label>
+
       <div class="section-sep">
         <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Per-eye layers (Trial 1)</div>
         <label style="flex-direction:row;align-items:center;gap:8px;">
@@ -131,6 +144,16 @@
     <div class="tab-panel" id="panel-2">
       <label><span>Map file</span><input type="text" id="t2-map" value="./map2.glb">
         <span class="hint">The gecko is baked into this GLB — no overlay target needed.</span></label>
+
+      <div class="section-sep">
+        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn (Three.js coords)</div>
+        <div class="coord-row">
+          <label style="flex:1"><span>X</span><input type="text" id="t2-spawn-x" value="-6"></label>
+          <label style="flex:1"><span>Y</span><input type="text" id="t2-spawn-y" value="1.6"></label>
+          <label style="flex:1"><span>Z</span><input type="text" id="t2-spawn-z" value="-31.15"></label>
+        </div>
+      </div>
+
       <label><span>Stimulus scale <span id="t2-scale-val" class="value">1.75×</span></span>
         <input type="range" id="t2-scale" min="0.5" max="2.5" step="0.05" value="1.75"></label>
       <label><span>Flash rate <span id="t2-flash-val" class="value">10 Hz</span></span>
@@ -139,6 +162,7 @@
         <input type="range" id="t2-speed" min="0.2" max="5" step="0.1" value="1.5"></label>
       <label><span>Trial duration <span id="t2-duration-val" class="value">20 min</span></span>
         <input type="range" id="t2-duration" min="1" max="60" step="1" value="20"></label>
+
       <div class="section-sep">
         <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Per-eye layers (Trial 2)</div>
         <label style="flex-direction:row;align-items:center;gap:8px;">
@@ -185,9 +209,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
+// ---------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------
 const LAYER_WORLD = 0, LAYER_GECKO = 1, LAYER_MASK = 2;
 
-const EYE_HEIGHT = 1.6, WALL_DISTANCE = 2.7;
+const EYE_HEIGHT_DEFAULT = 1.6;
+const WALL_DISTANCE = 2.7;
 const CURTAIN_YAW = -0.05, CURTAIN_PITCH = -0.08;
 const MOVE_DEADZONE = 0.15, TURN_SPEED = 1.8;
 
@@ -199,11 +227,15 @@ const GECKO_TINT = new THREE.Color(0xe8e2d8);
 const GECKO_ON_SECONDS = 2.0, GECKO_OFF_SECONDS = 2.0;
 const QUESTION_SECONDS = 20, GAP_SECONDS = 15;
 
+// ---------------------------------------------------------------
+// Trial configs
+// ---------------------------------------------------------------
 function makeTrialConfig(isTrial2) {
   return {
     mapFile: isTrial2 ? './map2.glb' : './map.glb',
     targetFile: isTrial2 ? '' : './gecko.png',
     usesOverlayTarget: !isTrial2,
+    spawn: { x: -6, y: 1.6, z: -31.15 },
     scale: 1.75, opacity: 0.90, blur: 1, cutoff: 255,
     flashHz: 10, ramp: 0.75, speed: 1.5, durationMin: 20,
     maskOnLeft: true, maskOnRight: false,
@@ -212,6 +244,9 @@ function makeTrialConfig(isTrial2) {
 }
 const trialConfigs = [makeTrialConfig(false), makeTrialConfig(true)];
 
+// ---------------------------------------------------------------
+// Globals
+// ---------------------------------------------------------------
 let scene, camera, renderer, vrButton, hud;
 let geckoGroup, maskGroup, geckoMesh, geckoMaterial;
 let maskPool = [], maskGeometry;
@@ -221,12 +256,14 @@ let geckoSourceCanvas = null, geckoRawCanvas = null, geckoUsesFallback = false;
 let geckoVisible = false, geckoTimer = 0;
 
 let settingsLocked = false;
-let trialState = 'idle';
+let trialState = 'idle';   // idle | running | q1 | q2 | gap | done
 let trialElapsed = 0, questionTimer = 0, questionSelected = -1;
 let q1Answer = null, q2Answer = null, gapTimer = 0;
 let currentTrialIndex = 0;
 
-let currentOpacity = 0.90, currentGeckoW = BASE_GECKO_WIDTH * 1.75, currentGeckoH = BASE_GECKO_HEIGHT * 1.75;
+let currentOpacity = 0.90;
+let currentGeckoW = BASE_GECKO_WIDTH * 1.75;
+let currentGeckoH = BASE_GECKO_HEIGHT * 1.75;
 let geckoBlurPx = 1, geckoThreshold = 255, flashHz = 10, geckoRampSeconds = 0.75;
 let walkSpeed = 1.5, trialDurationMs = 20 * 60 * 1000;
 let maskOnLeft = true, maskOnRight = false, geckoOnLeft = false, geckoOnRight = true;
@@ -234,15 +271,31 @@ let maskOnLeft = true, maskOnRight = false, geckoOnLeft = false, geckoOnRight = 
 const keys = {};
 
 // ================================================================
-// init is called at the VERY BOTTOM of this module
+// Functions
 // ================================================================
 
 function init() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x222222);
 
+  // -------- Lights (needed for PBR materials from Blender) --------
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.2);
+  scene.add(hemi);
+
+  const dir = new THREE.DirectionalLight(0xffffff, 1.5);
+  dir.position.set(5, 10, 7);
+  scene.add(dir);
+
+  const dir2 = new THREE.DirectionalLight(0xffffff, 0.6);
+  dir2.position.set(-5, 8, -7);
+  scene.add(dir2);
+
+  const ambient = new THREE.AmbientLight(0xffffff, 0.4);
+  scene.add(ambient);
+
   camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 500);
-  camera.position.set(0, EYE_HEIGHT, 0);
+  const s0 = trialConfigs[0].spawn;
+  camera.position.set(s0.x, s0.y, s0.z);
   camera.layers.enable(LAYER_WORLD);
   scene.add(camera);
 
@@ -275,15 +328,18 @@ function init() {
   buildMaskPool();
   refreshMondrian();
 
-  loadMap(trialConfigs[0].mapFile, () => {});
-  loadTargetForTrial(trialConfigs[0], () => {});
-
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(devicePixelRatio);
   renderer.setSize(innerWidth, innerHeight);
   renderer.xr.enabled = true;
   renderer.xr.setFramebufferScaleFactor(1.5);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.2;
   document.body.appendChild(renderer.domElement);
+
+  // Preview Trial 1 map + target
+  loadMap(trialConfigs[0].mapFile, () => {});
+  loadTargetForTrial(trialConfigs[0], () => {});
 
   vrButton = document.getElementById('vr-button');
   hud = document.getElementById('hud');
@@ -311,6 +367,9 @@ function init() {
   document.getElementById('start-btn').addEventListener('click', onStartTrial);
 }
 
+// ---------------------------------------------------------------
+// Tabs
+// ---------------------------------------------------------------
 function setupTabs() {
   const tabs = document.querySelectorAll('.tab-btn');
   const panels = document.querySelectorAll('.tab-panel');
@@ -325,6 +384,9 @@ function setupTabs() {
   });
 }
 
+// ---------------------------------------------------------------
+// Controls
+// ---------------------------------------------------------------
 function bindRange(id, setter, fmt) {
   const el = document.getElementById(id);
   const valEl = document.getElementById(id + '-val');
@@ -342,12 +404,29 @@ function bindCheckbox(id, setter) {
   el.addEventListener('change', () => setter(el.checked));
 }
 
+function bindSpawn(prefix, cfg) {
+  const xEl = document.getElementById(prefix + '-spawn-x');
+  const yEl = document.getElementById(prefix + '-spawn-y');
+  const zEl = document.getElementById(prefix + '-spawn-z');
+  const apply = () => {
+    cfg.spawn.x = parseFloat(xEl.value);
+    cfg.spawn.y = parseFloat(yEl.value);
+    cfg.spawn.z = parseFloat(zEl.value);
+  };
+  xEl.addEventListener('input', apply);
+  yEl.addEventListener('input', apply);
+  zEl.addEventListener('input', apply);
+}
+
 function setupControls() {
   const t1 = trialConfigs[0], t2 = trialConfigs[1];
 
   document.getElementById('t1-map').addEventListener('input', e => t1.mapFile = e.target.value);
   document.getElementById('t1-target').addEventListener('input', e => t1.targetFile = e.target.value);
   document.getElementById('t2-map').addEventListener('input', e => t2.mapFile = e.target.value);
+
+  bindSpawn('t1', t1);
+  bindSpawn('t2', t2);
 
   const px = v => v.toFixed(1).replace(/\.0$/, '') + ' px';
   const hz = v => v.toFixed(0) + ' Hz';
@@ -379,8 +458,27 @@ function setupControls() {
 
   bindCheckbox('t2-mask-left',   v => t2.maskOnLeft = v);
   bindCheckbox('t2-mask-right',  v => t2.maskOnRight = v);
+
+  // Collapse control panel
+  document.getElementById('controls-toggle').addEventListener('click', () => {
+    const c = document.getElementById('controls');
+    c.classList.toggle('collapsed');
+    document.getElementById('controls-toggle').textContent =
+      c.classList.contains('collapsed') ? '+' : '–';
+  });
+  addEventListener('keydown', e => {
+    if (e.key === 'c' || e.key === 'C') {
+      const c = document.getElementById('controls');
+      c.classList.toggle('collapsed');
+      document.getElementById('controls-toggle').textContent =
+        c.classList.contains('collapsed') ? '+' : '–';
+    }
+  });
 }
 
+// ---------------------------------------------------------------
+// Finish / Start
+// ---------------------------------------------------------------
 function onFinishSettings() {
   if (settingsLocked) return;
   settingsLocked = true;
@@ -419,6 +517,10 @@ function applyTrialConfig(cfg, onReady) {
   geckoOnRight = cfg.geckoOnRight;
   lastLayerSignature = '';
 
+  // Move camera to trial spawn
+  camera.position.set(cfg.spawn.x, cfg.spawn.y, cfg.spawn.z);
+  camera.rotation.set(0, 0, 0);
+
   if (geckoMesh) {
     geckoMesh.geometry.dispose();
     geckoMesh.geometry = new THREE.PlaneGeometry(currentGeckoW, currentGeckoH);
@@ -430,6 +532,9 @@ function applyTrialConfig(cfg, onReady) {
   });
 }
 
+// ---------------------------------------------------------------
+// Map loading
+// ---------------------------------------------------------------
 function loadMap(url, onReady) {
   const loader = new GLTFLoader();
   loader.load(url, (gltf) => {
@@ -439,7 +544,12 @@ function loadMap(url, onReady) {
       if (o.isMesh) {
         o.layers.set(LAYER_WORLD);
         o.frustumCulled = false;
-        if (o.material) o.material.depthWrite = true;
+        if (o.material) {
+          o.material.depthWrite = true;
+          o.material.side = THREE.DoubleSide;
+          if (o.material.map) o.material.map.colorSpace = THREE.SRGBColorSpace;
+          o.material.needsUpdate = true;
+        }
       }
     });
     scene.add(mapRoot);
@@ -475,6 +585,9 @@ function disposeObject(obj) {
   });
 }
 
+// ---------------------------------------------------------------
+// Target (overlay) loading
+// ---------------------------------------------------------------
 function loadTargetForTrial(cfg, onReady) {
   if (!cfg.usesOverlayTarget) {
     geckoMesh.visible = false;
@@ -578,6 +691,18 @@ function makeFallbackGeckoTexture() {
   return blurCanvasToTexture(c, geckoBlurPx);
 }
 
+// ---------------------------------------------------------------
+// Mondrian
+// ---------------------------------------------------------------
+const MONDRIAN_COLORS = [
+  { color: new THREE.Color(0xffffff), weight: 0.40 },
+  { color: new THREE.Color(0x000000), weight: 0.22 },
+  { color: new THREE.Color(0xff0000), weight: 0.12 },
+  { color: new THREE.Color(0x0000ff), weight: 0.10 },
+  { color: new THREE.Color(0xffff00), weight: 0.09 },
+  { color: new THREE.Color(0x00ff00), weight: 0.07 }
+];
+
 function buildMaskPool() {
   for (let i = 0; i < RECTS_PER_UPDATE_MAX; i++) {
     const material = new THREE.MeshBasicMaterial({
@@ -593,15 +718,6 @@ function buildMaskPool() {
     maskPool.push(mesh);
   }
 }
-
-const MONDRIAN_COLORS = [
-  { color: new THREE.Color(0xffffff), weight: 0.40 },
-  { color: new THREE.Color(0x000000), weight: 0.22 },
-  { color: new THREE.Color(0xff0000), weight: 0.12 },
-  { color: new THREE.Color(0x0000ff), weight: 0.10 },
-  { color: new THREE.Color(0xffff00), weight: 0.09 },
-  { color: new THREE.Color(0x00ff00), weight: 0.07 }
-];
 
 function refreshMondrian() {
   const halfW = (currentGeckoW * BASE_MASK_SCALE) / 2;
@@ -652,6 +768,9 @@ function pickMondrianColor(target) {
   target.copy(MONDRIAN_COLORS[0].color);
 }
 
+// ---------------------------------------------------------------
+// XR
+// ---------------------------------------------------------------
 function onEnterVR() {
   if (!('xr' in navigator)) return;
   navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] })
@@ -699,6 +818,9 @@ function ensureXRLayers() {
   if (sig !== lastLayerSignature) lastLayerSignature = sig;
 }
 
+// ---------------------------------------------------------------
+// Input (XR thumbsticks + desktop keys)
+// ---------------------------------------------------------------
 function processXRInput(delta) {
   let walkX = 0, walkY = 0, turn = 0;
 
@@ -736,7 +858,6 @@ function processXRInput(delta) {
     if (move.lengthSq() > 0) {
       move.normalize().multiplyScalar(walkSpeed * delta);
       camera.position.add(move);
-      camera.position.y = EYE_HEIGHT;
     }
   }
 
@@ -750,13 +871,15 @@ function getCameraYaw() {
   return e.y;
 }
 
+// ---------------------------------------------------------------
+// Render loop
+// ---------------------------------------------------------------
 function render(time) {
   if (lastFrameTime === 0) lastFrameTime = time;
   const deltaMs = Math.min(time - lastFrameTime, 100);
   const deltaSec = deltaMs / 1000;
   lastFrameTime = time;
 
-  // Gecko blink
   geckoTimer += deltaMs;
   const phaseMs = (geckoVisible ? GECKO_ON_SECONDS : GECKO_OFF_SECONDS) * 1000;
   if (geckoTimer >= phaseMs) {
@@ -776,7 +899,6 @@ function render(time) {
     geckoMaterial.opacity = currentOpacity * THREE.MathUtils.clamp(env, 0, 1);
   }
 
-  // Mondrian flash
   const interval = 1000 / flashHz;
   flashAccumulator += deltaMs;
   if (flashAccumulator >= interval) {
@@ -858,6 +980,9 @@ function setHud(msg) {
   console.log('[CFS] ' + msg);
 }
 
+// ---------------------------------------------------------------
+// Trial UI
+// ---------------------------------------------------------------
 function showQuestionUI(title, question, options) {
   const el = document.getElementById('trial-ui');
   el.style.display = 'block';
@@ -906,7 +1031,7 @@ function hideTrialUI() {
 }
 
 // ================================================================
-// Called at the VERY END so all consts/functions are initialized
+// Start everything (after all declarations above)
 // ================================================================
 init();
 </script>
