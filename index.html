@@ -116,7 +116,7 @@
   <div class="title">📍 Current Position</div>
   <div class="row"><span>X:</span><span class="val" id="cd-x">0.00</span></div>
   <div class="row"><span>Y:</span><span class="val" id="cd-y">1.60</span></div>
-  <div class="row"><span>Z:</span><span class="val" id="cd-z">0.00</span></div>
+  <div class="row"><span>Z:</span><span class="val" id="cd-z">-1.37</span></div>
   <div class="row"><span>Yaw:</span><span class="val" id="cd-yaw">0°</span></div>
   <div style="font-size:10px;color:#bfe0ff;margin-top:4px;">Nudge: I/K fwd/back · J/L left/right · U/O up/down</div>
 </div>
@@ -143,7 +143,7 @@
         <div class="coord-row">
           <label><span>X</span><input type="text" id="t1-spawn-x" value="0"></label>
           <label><span>Y (eye height)</span><input type="text" id="t1-spawn-y" value="1.6"></label>
-          <label><span>Z</span><input type="text" id="t1-spawn-z" value="0"></label>
+          <label><span>Z</span><input type="text" id="t1-spawn-z" value="-1.37"></label>
         </div>
         <div class="coord-row" style="margin-top:6px;">
           <label><span>Rotation Y (°)</span><input type="text" id="t1-spawn-rot" value="0"></label>
@@ -192,7 +192,7 @@
         <div class="coord-row">
           <label><span>X</span><input type="text" id="t2-spawn-x" value="0"></label>
           <label><span>Y (eye height)</span><input type="text" id="t2-spawn-y" value="1.6"></label>
-          <label><span>Z</span><input type="text" id="t2-spawn-z" value="0"></label>
+          <label><span>Z</span><input type="text" id="t2-spawn-z" value="-1.37"></label>
         </div>
         <div class="coord-row" style="margin-top:6px;">
           <label><span>Rotation Y (°)</span><input type="text" id="t2-spawn-rot" value="0"></label>
@@ -280,7 +280,7 @@ function makeTrialConfig(isTrial2) {
     mapFile: isTrial2 ? './map2.glb' : './map.glb',
     targetFile: isTrial2 ? '' : './gecko.png',
     usesOverlayTarget: !isTrial2,
-    spawn: { x: 0, y: 1.6, z: 0, rotY: 0, forward: 0 },
+    spawn: { x: 0, y: 1.6, z: -1.37, rotY: 0, forward: 0 },
     scale: 1.75, opacity: 0.90, blur: 1, cutoff: 255,
     flashHz: 10, ramp: 0.75, speed: 1.5, durationMin: 20,
     maskOnLeft: true, maskOnRight: false,
@@ -334,7 +334,6 @@ function init() {
   scene.add(dir2);
   scene.add(new THREE.AmbientLight(0xffffff, 0.35));
 
-  // Player rig — camera parent
   playerRig = new THREE.Group();
   scene.add(playerRig);
 
@@ -342,7 +341,6 @@ function init() {
   camera.layers.enable(LAYER_WORLD);
   playerRig.add(camera);
 
-  // Head-locked stimulus groups
   geckoGroup = new THREE.Group();
   geckoGroup.position.set(
     Math.sin(CURTAIN_YAW) * WALL_DISTANCE,
@@ -411,7 +409,6 @@ function init() {
   document.getElementById('finish-btn').addEventListener('click', onFinishSettings);
   document.getElementById('start-btn-floating').addEventListener('click', onStartTrial);
 
-  // Start at Trial 1 spawn so preview is immediately useful
   applySpawnToRig(trialConfigs[0].spawn);
   updateCoordsDisplay();
 }
@@ -435,7 +432,6 @@ function stopBGM() {
 // Rig placement
 // ---------------------------------------------------------------
 function applySpawnToRig(spawn) {
-  // Rig holds world X/Z and yaw. Camera local position is (0, eyeHeight, 0).
   playerRig.position.set(spawn.x, 0, spawn.z);
   playerRig.rotation.set(0, spawn.rotY, 0);
 
@@ -443,7 +439,6 @@ function applySpawnToRig(spawn) {
   camera.rotation.set(0, 0, 0);
 
   if (spawn.forward) {
-    // Move rig along its local -Z (forward)
     const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(0, spawn.rotY, 0));
     playerRig.position.addScaledVector(fwd, spawn.forward);
   }
@@ -461,7 +456,6 @@ function updateCoordsDisplay() {
   const yawEl = document.getElementById('cd-yaw');
   if (!xEl || !playerRig) return;
 
-  // World eye position = rig + local camera offset
   const cx = playerRig.position.x + camera.position.x;
   const cy = playerRig.position.y + camera.position.y;
   const cz = playerRig.position.z + camera.position.z;
@@ -608,14 +602,12 @@ function setupControls() {
   bindCheckbox('t2-mask-left',   v => t2.maskOnLeft = v);
   bindCheckbox('t2-mask-right',  v => t2.maskOnRight = v);
 
-  // Preview toggle
   const pvBtn = document.getElementById('preview-toggle-btn');
   pvBtn.addEventListener('click', () => {
     previewMode = !previewMode;
     pvBtn.classList.toggle('on', previewMode);
     pvBtn.textContent = previewMode ? '👁 Preview spawn (ON — nudge with I/K/J/L)' : '👁 Preview spawn (off)';
     if (previewMode) {
-      // Snap rig to current trial's spawn so you see it immediately
       applySpawnToRig(trialConfigs[currentTrialIndex].spawn);
     }
   });
@@ -643,7 +635,6 @@ function onFinishSettings() {
   if (settingsLocked) return;
   settingsLocked = true;
 
-  // Copy current rig transform back into current trial's spawn so nudges are saved
   const cfg = trialConfigs[currentTrialIndex];
   cfg.spawn.x = playerRig.position.x;
   cfg.spawn.z = playerRig.position.z;
