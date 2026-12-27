@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Meta Quest 3 CFS – Blender map + 2 trials</title>
+<style>
+  body { margin:0; padding:0; overflow:hidden; background:#111; font-family:sans-serif; color:#fff; text-align:center; }
+  #hud { position:absolute; top:10px; left:10px; font-size:13px; background:rgba(0,0,0,.6);
+         padding:10px; border-radius:4px; z-index:999; text-align:left; max-width:420px; line-height:1.45; }
+  #vr-button { position:absolute; bottom:20px; left:50%; transform:translateX(-50%);
+               padding:12px 24px; font-size:18px; background:#0078d4; color:#fff; border:none;
+               border-radius:4px; cursor:pointer; z-index:999; }
+  #vr-button:disabled { background:#555; cursor:not-allowed; }
+
+  #controls {
+    position:absolute; bottom:20px; left:20px; z-index:1000;
+    background:rgba(20,20,20,.88); padding:14px 18px; border-radius:12px;
+    display:flex; flex-direction:column; gap:10px;
+    backdrop-filter:blur(8px); border:1px solid #444;
+    box-shadow:0 6px 18px rgba(0,0,0,.6);
+    font-size:13px; width:330px; text-align:left;
+    max-height:80vh; overflow-y:auto;
+  }
+  #controls label { display:flex; flex-direction:column; gap:4px; color:#ddd; }
+  #controls input[type="range"] { width:100%; accent-color:#0078d4; }
+  #controls input[type="checkbox"] { accent-color:#0078d4; }
+  #controls button { background:#0078d4; color:#fff; border:none; padding:8px 12px;
+                     border-radius:6px; font-size:14px; font-weight:600; cursor:pointer; }
+  #controls button:hover:enabled { background:#1a8ae8; }
+  #controls button:disabled { background:#333; color:#777; cursor:not-allowed; }
+  #controls .row { display:flex; gap:8px; flex-wrap:wrap; }
+  #controls .row button { flex:1 1 45%; }
+  #controls .value { color:#9cf; font-weight:600; }
+  #controls .hint { font-size:11px; color:#888; }
+  #controls.locked input, #controls.locked #finish-btn { opacity:.4; pointer-events:none; }
+  #controls-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  #controls-title { font-weight:700; letter-spacing:.5px; }
+  #controls-toggle { background:#2a2a2a; border:1px solid #555; padding:2px 10px;
+                     font-size:18px; line-height:1.2; font-weight:700; min-width:32px; }
+  #controls.collapsed { width:auto; padding:10px 14px; }
+  #controls.collapsed #controls-body { display:none; }
+  #controls-body { display:flex; flex-direction:column; gap:10px; }
+
+  /* Trial tabs */
+  .tabs { display:flex; gap:6px; margin-bottom:4px; }
+  .tab-btn { flex:1; padding:8px 10px; background:#2a2a2a; border:1px solid #555;
+             color:#ddd; border-radius:6px; cursor:pointer; font-weight:600; font-size:13px; }
+  .tab-btn.active { background:#0078d4; border-color:#0078d4; color:#fff; }
+  .tab-panel { display:none; flex-direction:column; gap:9px; }
+  .tab-panel.active { display:flex; }
+  .section-sep { border-top:1px solid #333; padding-top:8px; margin-top:2px; }
+
+  #trial-ui {
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    background:rgba(0,0,0,.9); border:1px solid #555; border-radius:12px;
+    padding:22px 28px; z-index:1001; display:none; min-width:340px;
+    text-align:left; font-size:16px;
+  }
+  #trial-ui h2 { margin:0 0 10px 0; font-size:20px; color:#9cf; }
+  #trial-ui .opts { display:flex; flex-direction:column; gap:8px; margin-top:12px; }
+  #trial-ui .opt { padding:10px 14px; border:1px solid #555; border-radius:8px;
+                   background:#1a1a1a; cursor:pointer; transition:background .12s; }
+  #trial-ui .opt.sel { background:#0078d4; border-color:#0078d4; }
+  #trial-ui .timer { color:#9cf; font-weight:600; margin-top:10px; font-size:14px; }
+  #trial-ui .sub { color:#aaa; font-size:13px; margin-top:4px; }
+
+  /* In-VR notification banner (mirrored via canvas texture) */
+  #vr-notify {
+    position:absolute; top:80px; left:50%; transform:translateX(-50%);
+    background:rgba(0,120,212,.92); padding:14px 28px; border-radius:8px;
+    font-size:18px; font-weight:700; z-index:1002; display:none;
+    border:2px solid #fff;
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<button id="vr-button">ENTER VR EXPERIMENT</button>
+<div id="hud">Status: initializing…</div>
+<div id="vr-notify"></div>
+
+<div id="controls">
+  <div id="controls-header">
+    <div id="controls-title">⚙️ CFS controls</div>
+    <button id="controls-toggle" title="Minimize / expand (C)">–</button>
+  </div>
+  <div id="controls-body">
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="1">Trial 1</button>
+      <button class="tab-btn" data-tab="2">Trial 2</button>
+    </div>
+
+    <!-- ================= TRIAL 1 ================= -->
+    <div class="tab-panel active" id="panel-1">
+      <label>
+        <span>Map file <span class="value" id="t1-map-name">map.glb</span></span>
+        <input type="text" id="t1-map" value="./map.glb" style="background:#222;color:#fff;border:1px solid #555;border-radius:4px;padding:4px 6px;font-size:12px;">
+      </label>
+      <label>
+        <span>Target file <span class="value" id="t1-target-name">gecko.png</span></span>
+        <input type="text" id="t1-target" value="./gecko.png" style="background:#222;color:#fff;border:1px solid #555;border-radius:4px;padding:4px 6px;font-size:12px;">
+        <span class="hint">Image (png/jpg) or GLB model</span>
+      </label>
+      <label>
+        <span>Stimulus scale <span id="t1-scale-val" class="value">1.75×</span></span>
+        <input type="range" id="t1-scale" min="0.5" max="2.5" step="0.05" value="1.75">
+      </label>
+      <label>
+        <span>Gecko opacity <span id="t1-opacity-val" class="value">0.90</span></span>
+        <input type="range" id="t1-opacity" min="0.1" max="1.0" step="0.05" value="0.90">
+      </label>
+      <label>
+        <span>Gecko blur <span id="t1-blur-val" class="value">1 px</span></span>
+        <input type="range" id="t1-blur" min="0" max="20" step="0.5" value="1">
+      </label>
+      <label>
+        <span>Background cutoff <span id="t1-cutoff-val" class="value">255</span></span>
+        <input type="range" id="t1-cutoff" min="100" max="255" step="5" value="255">
+      </label>
+      <label>
+        <span>Flash rate <span id="t1-flash-val" class="value">10 Hz</span></span>
+        <input type="range" id="t1-flash" min="1" max="20" step="1" value="10">
+      </label>
+      <label>
+        <span>Gecko ramp <span id="t1-ramp-val" class="value">0.75 s</span></span>
+        <input type="range" id="t1-ramp" min="0" max="1" step="0.05" value="0.75">
+      </label>
+      <label>
+        <span>Walk speed <span id="t1-speed-val" class="value">1.5 m/s</span></span>
+        <input type="range" id="t1-speed" min="0.2" max="5" step="0.1" value="1.5">
+      </label>
+      <label>
+        <span>Trial duration <span id="t1-duration-val" class="value">20 min</span></span>
+        <input type="range" id="t1-duration" min="1" max="60" step="1" value="20">
+      </label>
+      <div class="section-sep">
+        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Per-eye layers (Trial 1)</div>
+        <label style="flex-direction:row;align-items:center;gap:8px;">
+          <input type="checkbox" id="t1-mask-left" checked> Mondrian – LEFT eye
+        </label>
+        <label style="flex-direction:row;align-items:center;gap:8px;">
+          <input type="checkbox" id="t1-mask-right"> Mondrian – RIGHT eye
+        </label>
+        <label style="flex-direction:row;align-items:center;gap:8px;">
+          <input type="checkbox" id="t1-gecko-left"> Gecko – LEFT eye
+        </label>
+        <label style="flex-direction:row;align-items:center;gap:8px;">
+          <input type="checkbox" id="t1-gecko-right" checked> Gecko – RIGHT eye
+        </label>
+        <div class="hint">Mask and gecko should be on opposite eyes.</div>
+      </div>
+    </div>
+
+    <!-- ================= TRIAL 2 ================= -->
+    <div class="tab-panel" id="panel-2">
+      <label>
+        <span>Map file <span class="value" id="t2-map-name">map2.glb</span></span>
+        <input type="text" id="t2-map" value="./map2.glb" style="background:#222;color:#fff;border:1px solid #555;border-radius:4px;padding:4px 6px;font-size:12px;">
+      </label>
+      <label>
+        <span>Target file <span class="value" id="t2-target-name">gecko.glb</span></span>
+        <input type="text" id="t2-target" value="./gecko.glb" style="background:#222;color:#fff;border:1px solid #555;border-radius:4px;padding:4px 6px;font-size:12px;">
+        <span class="hint">Image (png/jpg) or GLB model</span>
+      </label>
+      <label>
+        <span>Stimulus scale <span id="t2-scale-val" class="value">1.75×</span></span>
+        <input type="range" id="t2-scale" min="0.5" max="2.5" step="0.05" value="1.75">
+      </label>
+      <label>
+        <span>Gecko opacity <span id="t2-opacity-val" class="value">0.90</span></span>
+        <input type="range" id="t2-opacity" min="0.1" max="1.0" step="0.05" value="0.90">
+      </label>
+      <label>
+        <span>Gecko blur <span id="t2-blur-val" class="value">1 px</span></span>
+        <input type="range" id="t2-blur" min="0" max="20" step="0.5" value="1">
+      </label>
+      <label>
+        <span>Background cutoff <span id="t2-cutoff-val" class="value">255</span></span>
+        <input type="range" id="t2-cutoff" min="100" max="255" step="5" value="255">
+      </label>
+      <label>
+        <span>Flash rate <span id="t2-flash-val" class="value">10 Hz</span></span>
+        <input type="range" id="t2-flash" min="1" max="20" step="1" value="10">
+      </label>
+      <label>
+        <span>Gecko ramp <span id="t2-ramp-val" class="value">0.75 s</span></span>
+        <input type="range" id="t2-ramp" min="0" max="1" step="0.05" value="0.75">
+      </label>
+      <label>
+        <span>Walk speed <span id="t2-speed-val" class="value">1.5 m/s</span></span>
+        <input type="range" id="t2-speed" min="0.2" max="5" step="0.1" value="1.5">
+      </label>
+      <label>
+        <span>Trial duration <span id="t2-duration-val" class="value">20 min</span></span>
+        <input type="range" id="t2-duration" min="1" max="60" step="1" value="20">
+      </label>
+      <div class="section-sep">
+        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Per-eye layers (Trial 2)</div>
+        <label style="flex-direction:row;align-items:center;gap:8px;">
+          <input type="checkbox" id="t2-mask-left" checked> Mondrian – LEFT eye
+        </label>
+        <label style="flex-direction:row;align-items:center;gap:8px;">
+          <input type="checkbox" id="t2-mask-right"> Mondrian – RIGHT eye
+        </label>
+        <label style="flex-direction:row;align-items:center;gap:8px;">
+          <input type="checkbox" id="t2-gecko-left"> Gecko – LEFT eye
+        </label>
+        <label style="flex-direction:row;align-items:center;gap:8px;">
+          <input type="checkbox" id="t2-gecko-right" checked> Gecko – RIGHT eye
+        </label>
+        <div class="hint">Mask and gecko should be on opposite eyes.</div>
+      </div>
+    </div>
+
+    <div class="row" style="border-top:1px solid #333;padding-top:8px;">
+      <button id="finish-btn">Finish settings</button>
+      <button id="start-btn" disabled>Start trial</button>
+    </div>
+
+  </div>
+</div>
+
+<div id="trial-ui"></div>
+
+<script>
+(function () {
+  function show(msg) {
+    var h = document.getElementById('hud');
+    if (h) h.textContent = 'ERROR: ' + msg;
+  }
+  window.addEventListener('error', function (e) {
+    show((e.message || 'script error') +
+         (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : ''));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    show(String((e.reason && e.reason.message) || e.reason));
+  });
+  setTimeout(function () {
+    var h = document.getElementById('hud');
+    if (h && /initializing/.test(h.textContent)) {
+      h.textContent = 'Still initializing after 6s: three.js may have failed to load.';
+    }
+  }, 6000);
+})();
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// ================================================================
+// Layers
+// ================================================================
+const LAYER_WORLD = 0;
+const LAYER_GECKO = 1;
+const LAYER_MASK  = 2;
+
+// ---------------------------------------------------------------
+// Placement / player
+// ---------------------------------------------------------------
+const EYE_HEIGHT    = 1.6;
+const WALL_DISTANCE = 2.7;
+const CURTAIN_YAW   = -0.05;
+const CURTAIN_PITCH = -0.08;
+const MOVE_DEADZONE = 0.15;
+const TURN_SPEED    = 1.8;
+const MAX_STEP_DT   = 0.05;
+
+// ---------------------------------------------------------------
+// Stimulus sizes
+// ---------------------------------------------------------------
+const BASE_GECKO_WIDTH  = 0.18;
+const BASE_GECKO_HEIGHT = 0.11;
+const BASE_MASK_SCALE   = 1.8;
+const RECTS_PER_UPDATE_MIN = 100;
+const RECTS_PER_UPDATE_MAX = 150;
+
+const GECKO_TINT = new THREE.Color(0xe8e2d8);
+const SHADOW_OPACITY = 0;
+
+// Gecko blink timing
+const GECKO_ON_SECONDS  = 2.0;
+const GECKO_OFF_SECONDS = 2.0;
+
+// Question timing
+const QUESTION_SECONDS = 20;
+const GAP_SECONDS      = 15;
+
+// ---------------------------------------------------------------
+// Trial config objects (filled by UI)
+// ---------------------------------------------------------------
+function makeTrialConfig() {
+  return {
+    mapFile: './map.glb',
+    targetFile: './gecko.png',
+    scale: 1.75,
+    opacity: 0.90,
+    blur: 1,
+    cutoff: 255,
+    flashHz: 10,
+    ramp: 0.75,
+    speed: 1.5,
+    durationMin: 20,
+    maskOnLeft: true,
+    maskOnRight: false,
+    geckoOnLeft: false,
+    geckoOnRight: true
+  };
+}
+const trialConfigs = [makeTrialConfig(), makeTrialConfig()];
+let currentTrialIndex = 0;
+
+// Active (live) values derived from currentTrialConfig
+let geckoBlurPx      = 1;
+let geckoThreshold   = 255;
+let flashHz          = 10;
+let geckoRampSeconds = 0.75;
+let walkSpeed        = 1.5;
+let trialDurationMs  = 20 * 60 * 1000;
+let currentOpacity   = 0.90;
+let currentScale     = 1.75;
+let currentGeckoW    = BASE_GECKO_WIDTH  * 1.75;
+let currentGeckoH    = BASE_GECKO_HEIGHT * 1.75;
+let maskOnLeft = true, maskOnRight = false, geckoOnLeft = false, geckoOnRight = true;
+
+// ---------------------------------------------------------------
+// Globals
+// ---------------------------------------------------------------
+let scene, camera, renderer;
+let vrButton, hud;
+
+let geckoGroup, maskGroup;
+let geckoMesh, geckoMaterial;
+let geckoModel = null;
+let maskPool = [];
+const maskGeometry = new THREE.PlaneGeometry(1, 1);
+
+let mapRoot = null;
+
+let flashAccumulator = 0;
+let lastFrameTime = 0;
+let lastLayerSignature = '';
+
+let geckoSourceCanvas = null;
+let geckoRawCanvas = null;
+let geckoUsesFallback = false;
+
+let geckoVisible = false;
+let geckoTimer   = 0;
+
+// Trial state
+let settingsLocked = false;
+let trialState = 'idle';      // idle | running | q1 | q2 | gap | done
+let trialElapsed = 0;
+let questionTimer = 0;
+let questionSelected = -1;
+let q1Answer = null;
+let q2Answer = null;
+let gapTimer = 0;
+
+// XR input
+let xrSession = null;
+let leftGamepad = null, rightGamepad = null;
+
+// Desktop fallback input
+const keys = {};
+
+// ---------------------------------------------------------------
+// Init
+// ---------------------------------------------------------------
+init();
+
+function init() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x222222);
+
+  camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.05, 500);
+  camera.position.set(0, EYE_HEIGHT, 0);
+  camera.layers.enable(LAYER_WORLD);
+  scene.add(camera);
+
+  // Head-locked stimulus groups
+  geckoGroup = new THREE.Group();
+  geckoGroup.position.set(
+    Math.sin(CURTAIN_YAW) * WALL_DISTANCE,
+    CURTAIN_PITCH * WALL_DISTANCE,
+    -Math.cos(CURTAIN_YAW) * WALL_DISTANCE
+  );
+  geckoGroup.rotation.set(0, CURTAIN_YAW, 0);
+  camera.add(geckoGroup);
+
+  maskGroup = new THREE.Group();
+  maskGroup.position.copy(geckoGroup.position);
+  maskGroup.quaternion.copy(geckoGroup.quaternion);
+  camera.add(maskGroup);
+
+  // Gecko plane (texture target)
+  geckoMaterial = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: currentOpacity,
+    color: GECKO_TINT.clone(),
+    depthWrite: false,
+    depthTest: true,
+    toneMapped: true,
+    side: THREE.DoubleSide
+  });
+  geckoMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(currentGeckoW, currentGeckoH),
+    geckoMaterial
+  );
+  geckoMesh.position.z = 0.001;
+  geckoMesh.layers.set(LAYER_GECKO);
+  geckoMesh.renderOrder = 10;
+  geckoMesh.frustumCulled = false;
+  geckoGroup.add(geckoMesh);
+
+  buildMaskPool();
+  refreshMondrian();
+
+  // Load initial map (trial 1)
+  loadMap(trialConfigs[0].mapFile, () => {});
+
+  // Renderer
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(devicePixelRatio);
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.xr.enabled = true;
+  renderer.xr.setFramebufferScaleFactor(1.5);
+  document.body.appendChild(renderer.domElement);
+
+  vrButton = document.getElementById('vr-button');
+  hud      = document.getElementById('hud');
+
+  vrButton.addEventListener('click', onEnterVR);
+
+  if ('xr' in navigator) {
+    navigator.xr.isSessionSupported('immersive-vr').then((ok) => {
+      if (ok) setHud('WebXR available ✓ — click ENTER VR.');
+      else { vrButton.textContent = 'VR not available'; vrButton.disabled = true; }
+    }).catch(() => { vrButton.textContent = 'VR not available'; vrButton.disabled = true; });
+  } else { vrButton.textContent = 'VR not available'; vrButton.disabled = true; }
+
+  renderer.xr.addEventListener('sessionstart', onXRSessionStart);
+  renderer.xr.addEventListener('sessionend',   onXRSessionEnd);
+
+  renderer.setAnimationLoop(render);
+  addEventListener('resize', onResize);
+
+  addEventListener('keydown', onKeyDown);
+  addEventListener('keyup',   onKeyUp);
+
+  setupControls();
+  setupTrialUI();
+  setupTabs();
+}
+
+// ---------------------------------------------------------------
+// Tabs
+// ---------------------------------------------------------------
+function setupTabs() {
+  const tabs = document.querySelectorAll('.tab-btn');
+  const panels = document.querySelectorAll('.tab-panel');
+  tabs.forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (settingsLocked) return;
+      tabs.forEach(b => b.classList.remove('active'));
+      panels.forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
+    });
+  });
+}
+
+// ---------------------------------------------------------------
+// Map loading
+// ---------------------------------------------------------------
+function loadMap(url, onReady) {
+  const loader = new GLTFLoader();
+  loader.load(url, (gltf) => {
+    if (mapRoot) { scene.remove(mapRoot); disposeObject(mapRoot); }
+    mapRoot = gltf.scene;
+    mapRoot.traverse((o) => {
+      if (o.isMesh) {
+        o.layers.set(LAYER_WORLD);
+        o.frustumCulled = false;
+        if (o.material) o.material.depthWrite = true;
+      }
+    });
+    scene.add(mapRoot);
+    setHud(`Map loaded: ${url}`);
+    onReady();
+  }, undefined, (err) => {
+    console.warn('[CFS] Map failed:', url, err);
+    makeFallbackRoom();
+    onReady();
+  });
+}
+
+function makeFallbackRoom() {
+  if (mapRoot) { scene.remove(mapRoot); disposeObject(mapRoot); }
+  mapRoot = new THREE.Group();
+  const geo = new THREE.BoxGeometry(20, 6, 20);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x334455, side: THREE.BackSide });
+  const room = new THREE.Mesh(geo, mat);
+  room.layers.set(LAYER_WORLD);
+  mapRoot.add(room);
+  scene.add(mapRoot);
+  setHud('⚠ Map missing — fallback room shown');
+}
+
+function disposeObject(obj) {
+  obj.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) {
+      if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
+      else o.material.dispose();
+    }
+  });
+}
+
+// ---------------------------------------------------------------
+// Target loading (image or GLB)
+// ---------------------------------------------------------------
+function loadTargetForTrial(cfg, onReady) {
+  const url = cfg.targetFile;
+  const isGLB = /\.glb$/i.test(url);
+
+  if (isGLB) {
+    loadGeckoModel(url, () => {
+      // hide plane, show model
+      geckoMesh.visible = false;
+      onReady();
+    }, () => {
+      // fallback to image plane
+      geckoMesh.visible = true;
+      loadGeckoTexture([url, './gecko.png', './gecko.jpg'],
+        (tex) => { geckoMaterial.map = tex; geckoMaterial.needsUpdate = true; onReady(); },
+        () => { geckoMaterial.map = makeFallbackGeckoTexture(); geckoMaterial.needsUpdate = true; onReady(); }
+      );
+    });
+  } else {
+    // Image path: show plane, hide model
+    if (geckoModel) { geckoGroup.remove(geckoModel); disposeObject(geckoModel); geckoModel = null; }
+    geckoMesh.visible = true;
+    loadGeckoTexture([url, './gecko.png', './gecko.jpg'],
+      (tex) => { geckoMaterial.map = tex; geckoMaterial.needsUpdate = true; setHud('Gecko texture loaded ✓'); onReady(); },
+      () => { geckoMaterial.map = makeFallbackGeckoTexture(); geckoMaterial.needsUpdate = true; setHud('⚠ Gecko fallback used'); onReady(); }
+    );
+  }
+}
+
+function loadGeckoModel(url, onReady, onFail) {
+  const loader = new GLTFLoader();
+  loader.load(url, (gltf) => {
+    if (geckoModel) { geckoGroup.remove(geckoModel); disposeObject(geckoModel); }
+    geckoModel = gltf.scene;
+    geckoModel.traverse((o) => {
+      if (o.isMesh) {
+        o.layers.set(LAYER_GECKO);
+        o.frustumCulled = false;
+      }
+    });
+    const box = new THREE.Box3().setFromObject(geckoModel);
+    const size = new THREE.Vector3(); box.getSize(size);
+    const maxDim = Math.max(size.x, size.y, size.z) || 1;
+    const target = Math.max(currentGeckoW, currentGeckoH);
+    geckoModel.scale.setScalar(target / maxDim);
+    geckoGroup.add(geckoModel);
+    geckoModel.visible = geckoVisible;
+    setHud('Gecko GLB loaded ✓');
+    onReady();
+  }, undefined, (err) => {
+    console.warn('[CFS] Gecko GLB failed:', url, err);
+    if (onFail) onFail();
+  });
+}
+
+// ---------------------------------------------------------------
+// Gecko texture (image path)
+// ---------------------------------------------------------------
+function loadGeckoTexture(urls, onReady, onFail) {
+  let index = 0;
+  const tryNext = () => {
+    if (index >= urls.length) { onFail(); return; }
+    const url = urls[index++];
+    const img = new Image();
+    img.onload = () => onReady(makeBlurredTexture(img, geckoBlurPx));
+    img.onerror = () => { console.warn('[CFS] Gecko failed:', url); tryNext(); };
+    img.src = url;
+  };
+  tryNext();
+}
+
+function makeBlurredTexture(img, blurPx) {
+  const MAX_DIM = 1024;
+  let w = img.width || 512, h = img.height || 384;
+  const scale = Math.min(1, MAX_DIM / Math.max(w, h));
+  w = Math.max(1, Math.round(w * scale));
+  h = Math.max(1, Math.round(h * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+
+  geckoRawCanvas = canvas;
+  geckoUsesFallback = false;
+  geckoSourceCanvas = makeCutoutCanvas(canvas, geckoThreshold);
+  return blurCanvasToTexture(geckoSourceCanvas, blurPx);
+}
+
+function makeCutoutCanvas(raw, threshold) {
+  const c = document.createElement('canvas');
+  c.width = raw.width; c.height = raw.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(raw, 0, 0);
+  const imageData = ctx.getImageData(0, 0, c.width, c.height);
+  const data = imageData.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i+1], b = data[i+2];
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (lum > threshold) {
+      data[i+3] = 0;
+    } else if (lum > threshold - 30) {
+      const alpha = Math.max(0, (lum - (threshold - 30)) / 30);
+      data[i+3] = Math.floor(255 * (1 - alpha));
+    }
+  }
+  ctx.putImageData(imageData, 0, 0);
+  return c;
+}
+
+function setGeckoThreshold(t) {
+  geckoThreshold = t;
+  if (!geckoRawCanvas || geckoUsesFallback) return;
+  geckoSourceCanvas = makeCutoutCanvas(geckoRawCanvas, geckoThreshold);
+  setGeckoBlur(geckoBlurPx);
+}
+
+function blurCanvasToTexture(src, blurPx) {
+  const blurred = document.createElement('canvas');
+  blurred.width = src.width; blurred.height = src.height;
+  const bctx = blurred.getContext('2d');
+  bctx.clearRect(0, 0, blurred.width, blurred.height);
+  bctx.filter = blurPx > 0 ? `blur(${blurPx}px)` : 'none';
+  bctx.drawImage(src, 0, 0);
+
+  const tex = new THREE.CanvasTexture(blurred);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 8;
+  return tex;
+}
+
+function setGeckoBlur(px) {
+  geckoBlurPx = px;
+  if (!geckoSourceCanvas || !geckoMaterial) return;
+  const old = geckoMaterial.map;
+  geckoMaterial.map = blurCanvasToTexture(geckoSourceCanvas, geckoBlurPx);
+  geckoMaterial.needsUpdate = true;
+  if (old) old.dispose();
+}
+
+function makeFallbackGeckoTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 384;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = '#b58a3c';
+  ctx.beginPath(); ctx.ellipse(256, 200, 130, 70, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(380, 180, 55, 45, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#111';
+  ctx.beginPath(); ctx.arc(395, 168, 9, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(415, 168, 9, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#b58a3c';
+  ctx.lineWidth = 30; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(140, 210); ctx.quadraticCurveTo(60, 260, 90, 320); ctx.stroke();
+  geckoSourceCanvas = c;
+  geckoUsesFallback = true;
+  return blurCanvasToTexture(c, geckoBlurPx);
+}
+
+// ---------------------------------------------------------------
+// Mondrian
+// ---------------------------------------------------------------
+function buildMaskPool() {
+  for (let i = 0; i < RECTS_PER_UPDATE_MAX; i++) {
+    const material = new THREE.MeshBasicMaterial({
+      color: 0xffffff, side: THREE.DoubleSide,
+      depthTest: false, depthWrite: false,
