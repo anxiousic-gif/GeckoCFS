@@ -12,6 +12,7 @@
                padding:12px 24px; font-size:18px; background:#0078d4; color:#fff; border:none;
                border-radius:4px; cursor:pointer; z-index:999; }
   #vr-button:disabled { background:#555; cursor:not-allowed; }
+
   #controls {
     position:absolute; bottom:20px; left:20px; z-index:1000;
     background:rgba(20,20,20,.9); padding:14px 18px; border-radius:12px;
@@ -21,6 +22,7 @@
     font-size:13px; width:340px; text-align:left;
     max-height:84vh; overflow-y:auto;
   }
+  #controls.hidden { display:none; }
   #controls label { display:flex; flex-direction:column; gap:4px; color:#ddd; }
   #controls input[type="range"] { width:100%; accent-color:#0078d4; }
   #controls input[type="checkbox"] { accent-color:#0078d4; }
@@ -34,9 +36,6 @@
   #controls .row button { flex:1 1 45%; }
   #controls .value { color:#9cf; font-weight:600; }
   #controls .hint { font-size:11px; color:#888; }
-  #controls.locked input, #controls.locked .tab-btn, #controls.locked #finish-btn {
-    opacity:.4; pointer-events:none;
-  }
   #controls-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
   #controls-title { font-weight:700; letter-spacing:.5px; }
   #controls-toggle { background:#2a2a2a; border:1px solid #555; padding:2px 10px;
@@ -53,7 +52,19 @@
   .tab-panel.active { display:flex; }
   .section-sep { border-top:1px solid #333; padding-top:8px; margin-top:2px; }
   .coord-row { display:flex; gap:6px; }
+  .coord-row label { flex:1; }
   .coord-row input { width:100%; }
+
+  /* Floating Start Trial button shown after settings are locked */
+  #start-btn-floating {
+    position:absolute; bottom:30px; left:50%; transform:translateX(-50%);
+    padding:16px 36px; font-size:20px; font-weight:700;
+    background:#0078d4; color:#fff; border:none; border-radius:8px;
+    cursor:pointer; z-index:1000; display:none;
+    box-shadow:0 4px 16px rgba(0,0,0,.6);
+  }
+  #start-btn-floating:hover { background:#1a8ae8; }
+  #start-btn-floating:disabled { background:#333; color:#777; cursor:not-allowed; }
 
   #trial-ui {
     position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
@@ -101,12 +112,16 @@
         <span class="hint">Image png/jpg shown head-locked on the non-mask eye</span></label>
 
       <div class="section-sep">
-        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn (Three.js coords)</div>
+        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn &amp; facing (Three.js coords)</div>
         <div class="coord-row">
-          <label style="flex:1"><span>X</span><input type="text" id="t1-spawn-x" value="-6"></label>
-          <label style="flex:1"><span>Y</span><input type="text" id="t1-spawn-y" value="1.6"></label>
-          <label style="flex:1"><span>Z</span><input type="text" id="t1-spawn-z" value="-31.15"></label>
+          <label><span>X</span><input type="text" id="t1-spawn-x" value="-6"></label>
+          <label><span>Y</span><input type="text" id="t1-spawn-y" value="1.6"></label>
+          <label><span>Z</span><input type="text" id="t1-spawn-z" value="-31.15"></label>
         </div>
+        <div class="coord-row" style="margin-top:6px;">
+          <label><span>Rotation Y (degrees)</span><input type="text" id="t1-spawn-rot" value="180"></label>
+        </div>
+        <div class="hint">0 = facing -Z, 180 = facing +Z. Use 180 if you face a wall.</div>
       </div>
 
       <label><span>Stimulus scale <span id="t1-scale-val" class="value">1.75×</span></span>
@@ -146,12 +161,16 @@
         <span class="hint">The gecko is baked into this GLB — no overlay target needed.</span></label>
 
       <div class="section-sep">
-        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn (Three.js coords)</div>
+        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn &amp; facing (Three.js coords)</div>
         <div class="coord-row">
-          <label style="flex:1"><span>X</span><input type="text" id="t2-spawn-x" value="-6"></label>
-          <label style="flex:1"><span>Y</span><input type="text" id="t2-spawn-y" value="1.6"></label>
-          <label style="flex:1"><span>Z</span><input type="text" id="t2-spawn-z" value="-31.15"></label>
+          <label><span>X</span><input type="text" id="t2-spawn-x" value="-6"></label>
+          <label><span>Y</span><input type="text" id="t2-spawn-y" value="1.6"></label>
+          <label><span>Z</span><input type="text" id="t2-spawn-z" value="-31.15"></label>
         </div>
+        <div class="coord-row" style="margin-top:6px;">
+          <label><span>Rotation Y (degrees)</span><input type="text" id="t2-spawn-rot" value="180"></label>
+        </div>
+        <div class="hint">0 = facing -Z, 180 = facing +Z. Use 180 if you face a wall.</div>
       </div>
 
       <label><span>Stimulus scale <span id="t2-scale-val" class="value">1.75×</span></span>
@@ -175,11 +194,13 @@
 
     <div class="row" style="border-top:1px solid #333;padding-top:8px;">
       <button id="finish-btn">Finish settings</button>
-      <button id="start-btn" disabled>Start trial</button>
     </div>
 
   </div>
 </div>
+
+<!-- Floating Start Trial button (only visible after Finish settings) -->
+<button id="start-btn-floating" disabled>Start trial</button>
 
 <div id="trial-ui"></div>
 
@@ -214,7 +235,6 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 // ---------------------------------------------------------------
 const LAYER_WORLD = 0, LAYER_GECKO = 1, LAYER_MASK = 2;
 
-const EYE_HEIGHT_DEFAULT = 1.6;
 const WALL_DISTANCE = 2.7;
 const CURTAIN_YAW = -0.05, CURTAIN_PITCH = -0.08;
 const MOVE_DEADZONE = 0.15, TURN_SPEED = 1.8;
@@ -235,7 +255,7 @@ function makeTrialConfig(isTrial2) {
     mapFile: isTrial2 ? './map2.glb' : './map.glb',
     targetFile: isTrial2 ? '' : './gecko.png',
     usesOverlayTarget: !isTrial2,
-    spawn: { x: -6, y: 1.6, z: -31.15 },
+    spawn: { x: -6, y: 1.6, z: -31.15, rotY: Math.PI },
     scale: 1.75, opacity: 0.90, blur: 1, cutoff: 255,
     flashHz: 10, ramp: 0.75, speed: 1.5, durationMin: 20,
     maskOnLeft: true, maskOnRight: false,
@@ -271,16 +291,14 @@ let maskOnLeft = true, maskOnRight = false, geckoOnLeft = false, geckoOnRight = 
 const keys = {};
 
 // ================================================================
-// Functions
+// Init
 // ================================================================
-
 function init() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x222222);
 
-  // -------- Lights (needed for PBR materials from Blender) --------
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.2);
-  scene.add(hemi);
+  // Lights (PBR materials from Blender need light)
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.2));
 
   const dir = new THREE.DirectionalLight(0xffffff, 1.5);
   dir.position.set(5, 10, 7);
@@ -290,12 +308,12 @@ function init() {
   dir2.position.set(-5, 8, -7);
   scene.add(dir2);
 
-  const ambient = new THREE.AmbientLight(0xffffff, 0.4);
-  scene.add(ambient);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.4));
 
   camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 500);
   const s0 = trialConfigs[0].spawn;
   camera.position.set(s0.x, s0.y, s0.z);
+  camera.rotation.set(0, s0.rotY, 0, 'YXZ');
   camera.layers.enable(LAYER_WORLD);
   scene.add(camera);
 
@@ -364,7 +382,7 @@ function init() {
   setupControls();
 
   document.getElementById('finish-btn').addEventListener('click', onFinishSettings);
-  document.getElementById('start-btn').addEventListener('click', onStartTrial);
+  document.getElementById('start-btn-floating').addEventListener('click', onStartTrial);
 }
 
 // ---------------------------------------------------------------
@@ -408,14 +426,18 @@ function bindSpawn(prefix, cfg) {
   const xEl = document.getElementById(prefix + '-spawn-x');
   const yEl = document.getElementById(prefix + '-spawn-y');
   const zEl = document.getElementById(prefix + '-spawn-z');
+  const rEl = document.getElementById(prefix + '-spawn-rot');
   const apply = () => {
-    cfg.spawn.x = parseFloat(xEl.value);
-    cfg.spawn.y = parseFloat(yEl.value);
-    cfg.spawn.z = parseFloat(zEl.value);
+    cfg.spawn.x = parseFloat(xEl.value) || 0;
+    cfg.spawn.y = parseFloat(yEl.value) || 1.6;
+    cfg.spawn.z = parseFloat(zEl.value) || 0;
+    cfg.spawn.rotY = (parseFloat(rEl.value) || 0) * Math.PI / 180;
   };
   xEl.addEventListener('input', apply);
   yEl.addEventListener('input', apply);
   zEl.addEventListener('input', apply);
+  rEl.addEventListener('input', apply);
+  apply();
 }
 
 function setupControls() {
@@ -459,7 +481,7 @@ function setupControls() {
   bindCheckbox('t2-mask-left',   v => t2.maskOnLeft = v);
   bindCheckbox('t2-mask-right',  v => t2.maskOnRight = v);
 
-  // Collapse control panel
+  // Collapse
   document.getElementById('controls-toggle').addEventListener('click', () => {
     const c = document.getElementById('controls');
     c.classList.toggle('collapsed');
@@ -482,9 +504,15 @@ function setupControls() {
 function onFinishSettings() {
   if (settingsLocked) return;
   settingsLocked = true;
-  document.getElementById('controls').classList.add('locked');
-  document.getElementById('finish-btn').disabled = true;
-  document.getElementById('start-btn').disabled = false;
+
+  // Hide the settings panel entirely
+  document.getElementById('controls').classList.add('hidden');
+
+  // Show only the floating Start trial button
+  const sb = document.getElementById('start-btn-floating');
+  sb.style.display = 'inline-block';
+  sb.disabled = false;
+
   setHud('Settings locked. Press "Start trial" to begin.');
 }
 
@@ -496,7 +524,7 @@ function onStartTrial() {
     trialElapsed = 0;
     geckoTimer = 0;
     geckoVisible = true;
-    document.getElementById('start-btn').disabled = true;
+    document.getElementById('start-btn-floating').style.display = 'none';
     setHud('Trial 1 started.');
   });
 }
@@ -517,9 +545,10 @@ function applyTrialConfig(cfg, onReady) {
   geckoOnRight = cfg.geckoOnRight;
   lastLayerSignature = '';
 
-  // Move camera to trial spawn
+  // Move camera to trial spawn + facing
   camera.position.set(cfg.spawn.x, cfg.spawn.y, cfg.spawn.z);
-  camera.rotation.set(0, 0, 0);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.set(0, cfg.spawn.rotY, 0);
 
   if (geckoMesh) {
     geckoMesh.geometry.dispose();
@@ -819,7 +848,7 @@ function ensureXRLayers() {
 }
 
 // ---------------------------------------------------------------
-// Input (XR thumbsticks + desktop keys)
+// Input
 // ---------------------------------------------------------------
 function processXRInput(delta) {
   let walkX = 0, walkY = 0, turn = 0;
@@ -1031,7 +1060,7 @@ function hideTrialUI() {
 }
 
 // ================================================================
-// Start everything (after all declarations above)
+// Start
 // ================================================================
 init();
 </script>
