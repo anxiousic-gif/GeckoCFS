@@ -8,6 +8,16 @@
   body { margin:0; padding:0; overflow:hidden; background:#111; font-family:sans-serif; color:#fff; }
   #hud { position:absolute; top:10px; left:10px; font-size:13px; background:rgba(0,0,0,.65);
          padding:10px; border-radius:4px; z-index:999; text-align:left; max-width:420px; line-height:1.45; }
+  #coords-display {
+    position:absolute; top:10px; right:10px; z-index:999;
+    background:rgba(0,80,160,.85); color:#fff; font-family:monospace;
+    padding:10px 14px; border-radius:6px; font-size:14px; line-height:1.5;
+    border:1px solid #4a9eff; text-align:left; min-width:230px;
+  }
+  #coords-display .row { display:flex; justify-content:space-between; gap:12px; }
+  #coords-display .val { color:#9cf; font-weight:700; }
+  #coords-display .title { font-weight:700; margin-bottom:4px; color:#4a9eff; }
+
   #vr-button { position:absolute; bottom:20px; left:50%; transform:translateX(-50%);
                padding:12px 24px; font-size:18px; background:#0078d4; color:#fff; border:none;
                border-radius:4px; cursor:pointer; z-index:999; }
@@ -92,6 +102,15 @@
 <button id="vr-button">ENTER VR EXPERIMENT</button>
 <div id="hud">Status: initializing…</div>
 
+<div id="coords-display">
+  <div class="title">📍 Current Position</div>
+  <div class="row"><span>X:</span><span class="val" id="cd-x">-6.00</span></div>
+  <div class="row"><span>Y:</span><span class="val" id="cd-y">1.60</span></div>
+  <div class="row"><span>Z:</span><span class="val" id="cd-z">-32.50</span></div>
+  <div class="row"><span>Yaw:</span><span class="val" id="cd-yaw">180°</span></div>
+  <div style="font-size:10px;color:#bfe0ff;margin-top:4px;">Nudge: I/K fwd/back · J/L left/right · U/O up/down</div>
+</div>
+
 <div id="controls">
   <div id="controls-header">
     <div id="controls-title">⚙️ CFS controls</div>
@@ -107,20 +126,20 @@
     <!-- TRIAL 1 -->
     <div class="tab-panel active" id="panel-1">
       <label><span>Map file</span><input type="text" id="t1-map" value="./map.glb"></label>
-      <label><span>Target file (overlay)</span><input type="text" id="t1-target" value="./gecko.png">
-        <span class="hint">Image png/jpg shown head-locked on the non-mask eye</span></label>
+      <label><span>Target file (overlay)</span><input type="text" id="t1-target" value="./gecko.png"></label>
 
       <div class="section-sep">
-        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn &amp; facing (Three.js coords)</div>
+        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn (playerRig position)</div>
         <div class="coord-row">
           <label><span>X</span><input type="text" id="t1-spawn-x" value="-6"></label>
           <label><span>Y (eye height)</span><input type="text" id="t1-spawn-y" value="1.6"></label>
-          <label><span>Z</span><input type="text" id="t1-spawn-z" value="-31.15"></label>
+          <label><span>Z</span><input type="text" id="t1-spawn-z" value="-32.5"></label>
         </div>
         <div class="coord-row" style="margin-top:6px;">
-          <label><span>Rotation Y (degrees)</span><input type="text" id="t1-spawn-rot" value="180"></label>
+          <label><span>Rotation Y (°)</span><input type="text" id="t1-spawn-rot" value="180"></label>
+          <label><span>Forward nudge (m)</span><input type="text" id="t1-spawn-fwd" value="0"></label>
         </div>
-        <div class="hint">0 = -Z, 90 = +X, 180 = +Z, -90 = -X. Use 0/180 if facing a wall.</div>
+        <div class="hint">Increase "Forward nudge" to move a bit more forward in the direction you face.</div>
       </div>
 
       <label><span>Stimulus scale <span id="t1-scale-val" class="value">1.75×</span></span>
@@ -150,26 +169,24 @@
           <input type="checkbox" id="t1-gecko-left"> Gecko – LEFT eye</label>
         <label style="flex-direction:row;align-items:center;gap:8px;">
           <input type="checkbox" id="t1-gecko-right" checked> Gecko – RIGHT eye</label>
-        <div class="hint">Mask and gecko should be on opposite eyes.</div>
       </div>
     </div>
 
     <!-- TRIAL 2 -->
     <div class="tab-panel" id="panel-2">
-      <label><span>Map file</span><input type="text" id="t2-map" value="./map2.glb">
-        <span class="hint">The gecko is baked into this GLB — no overlay target needed.</span></label>
+      <label><span>Map file</span><input type="text" id="t2-map" value="./map2.glb"></label>
 
       <div class="section-sep">
-        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn &amp; facing (Three.js coords)</div>
+        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn (playerRig position)</div>
         <div class="coord-row">
           <label><span>X</span><input type="text" id="t2-spawn-x" value="-6"></label>
           <label><span>Y (eye height)</span><input type="text" id="t2-spawn-y" value="1.6"></label>
-          <label><span>Z</span><input type="text" id="t2-spawn-z" value="-31.15"></label>
+          <label><span>Z</span><input type="text" id="t2-spawn-z" value="-32.5"></label>
         </div>
         <div class="coord-row" style="margin-top:6px;">
-          <label><span>Rotation Y (degrees)</span><input type="text" id="t2-spawn-rot" value="180"></label>
+          <label><span>Rotation Y (°)</span><input type="text" id="t2-spawn-rot" value="180"></label>
+          <label><span>Forward nudge (m)</span><input type="text" id="t2-spawn-fwd" value="0"></label>
         </div>
-        <div class="hint">0 = -Z, 90 = +X, 180 = +Z, -90 = -X.</div>
       </div>
 
       <label><span>Stimulus scale <span id="t2-scale-val" class="value">1.75×</span></span>
@@ -187,7 +204,6 @@
           <input type="checkbox" id="t2-mask-left" checked> Mondrian – LEFT eye</label>
         <label style="flex-direction:row;align-items:center;gap:8px;">
           <input type="checkbox" id="t2-mask-right"> Mondrian – RIGHT eye</label>
-        <div class="hint">No gecko overlay in Trial 2 (it's in the map).</div>
       </div>
     </div>
 
@@ -253,7 +269,7 @@ function makeTrialConfig(isTrial2) {
     mapFile: isTrial2 ? './map2.glb' : './map.glb',
     targetFile: isTrial2 ? '' : './gecko.png',
     usesOverlayTarget: !isTrial2,
-    spawn: { x: -6, y: 1.6, z: -31.15, rotY: Math.PI },
+    spawn: { x: -6, y: 1.6, z: -32.5, rotY: Math.PI, forward: 0 },
     scale: 1.75, opacity: 0.90, blur: 1, cutoff: 255,
     flashHz: 10, ramp: 0.75, speed: 1.5, durationMin: 20,
     maskOnLeft: true, maskOnRight: false,
@@ -265,7 +281,7 @@ const trialConfigs = [makeTrialConfig(false), makeTrialConfig(true)];
 // ---------------------------------------------------------------
 // Globals
 // ---------------------------------------------------------------
-let scene, camera, renderer, vrButton, hud;
+let scene, camera, playerRig, renderer, vrButton, hud;
 let geckoGroup, maskGroup, geckoMesh, geckoMaterial;
 let maskPool = [], maskGeometry;
 let mapRoot = null;
@@ -274,7 +290,7 @@ let geckoSourceCanvas = null, geckoRawCanvas = null, geckoUsesFallback = false;
 let geckoVisible = false, geckoTimer = 0;
 
 let settingsLocked = false;
-let trialState = 'idle';   // idle | running | q1 | q2 | gap | done
+let trialState = 'idle';
 let trialElapsed = 0, questionTimer = 0, questionSelected = -1;
 let q1Answer = null, q2Answer = null, gapTimer = 0;
 let currentTrialIndex = 0;
@@ -286,7 +302,6 @@ let geckoBlurPx = 1, geckoThreshold = 255, flashHz = 10, geckoRampSeconds = 0.75
 let walkSpeed = 1.5, trialDurationMs = 20 * 60 * 1000;
 let maskOnLeft = true, maskOnRight = false, geckoOnLeft = false, geckoOnRight = true;
 
-// Eye height lock (realistic: stays at eye level)
 let lockedEyeY = 1.6;
 
 const keys = {};
@@ -298,29 +313,28 @@ function init() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x222222);
 
-  // --- Lowered lights so PBR map isn't blown out ---
+  // Lowered lights
   scene.add(new THREE.HemisphereLight(0xffffff, 0x333333, 0.5));
-
   const dir = new THREE.DirectionalLight(0xffffff, 0.8);
   dir.position.set(5, 10, 7);
   scene.add(dir);
-
   const dir2 = new THREE.DirectionalLight(0xffffff, 0.3);
   dir2.position.set(-5, 8, -7);
   scene.add(dir2);
-
   scene.add(new THREE.AmbientLight(0xffffff, 0.15));
 
+  // Player rig = camera parent. Move the rig to move the player.
+  playerRig = new THREE.Group();
+  scene.add(playerRig);
+
   camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 500);
-  const s0 = trialConfigs[0].spawn;
-  camera.position.set(s0.x, s0.y, s0.z);
-  camera.rotation.order = 'YXZ';
-  camera.rotation.set(0, s0.rotY, 0);
   camera.layers.enable(LAYER_WORLD);
-  scene.add(camera);
+  playerRig.add(camera);
 
-  lockedEyeY = s0.y;
+  // Apply Trial 1 spawn to rig
+  applySpawnToRig(trialConfigs[0].spawn);
 
+  // Head-locked stimulus groups (children of camera)
   geckoGroup = new THREE.Group();
   geckoGroup.position.set(
     Math.sin(CURTAIN_YAW) * WALL_DISTANCE,
@@ -378,7 +392,7 @@ function init() {
   renderer.setAnimationLoop(render);
 
   addEventListener('resize', onResize);
-  addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
+  addEventListener('keydown', onKeyDown);
   addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 
   setupTabs();
@@ -386,6 +400,81 @@ function init() {
 
   document.getElementById('finish-btn').addEventListener('click', onFinishSettings);
   document.getElementById('start-btn-floating').addEventListener('click', onStartTrial);
+
+  updateCoordsDisplay();
+}
+
+// ---------------------------------------------------------------
+// Rig placement
+// ---------------------------------------------------------------
+function applySpawnToRig(spawn) {
+  // Rig carries X/Z position and yaw. Camera local Y = eye height.
+  playerRig.position.set(spawn.x, 0, spawn.z);
+  playerRig.rotation.set(0, spawn.rotY, 0);
+
+  camera.position.set(0, spawn.y, 0);
+  camera.rotation.set(0, 0, 0);
+
+  // Forward nudge along facing direction
+  if (spawn.forward) {
+    const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(0, spawn.rotY, 0));
+    playerRig.position.addScaledVector(fwd, spawn.forward);
+  }
+
+  lockedEyeY = spawn.y;
+  updateCoordsDisplay();
+}
+
+// ---------------------------------------------------------------
+// Coordinate readout
+// ---------------------------------------------------------------
+function updateCoordsDisplay() {
+  const xEl = document.getElementById('cd-x');
+  const yEl = document.getElementById('cd-y');
+  const zEl = document.getElementById('cd-z');
+  const yawEl = document.getElementById('cd-yaw');
+  if (!xEl || !playerRig) return;
+
+  // Show the combined world position of the camera (rig + local eye height)
+  const cx = playerRig.position.x + camera.position.x;
+  const cy = playerRig.position.y + camera.position.y;
+  const cz = playerRig.position.z + camera.position.z;
+
+  xEl.textContent = cx.toFixed(2);
+  yEl.textContent = cy.toFixed(2);
+  zEl.textContent = cz.toFixed(2);
+
+  const deg = ((playerRig.rotation.y * 180 / Math.PI) % 360 + 360) % 360;
+  yawEl.textContent = deg.toFixed(0) + '°';
+}
+
+// ---------------------------------------------------------------
+// Keyboard: live nudge + desktop move
+// ---------------------------------------------------------------
+function onKeyDown(e) {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+
+  // Live rig nudge (works in VR too)
+  const step = 0.25;
+  const yaw = playerRig.rotation.y;
+  const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+  const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  let nudged = false;
+  if (k === 'i') { playerRig.position.addScaledVector(fwd, step); nudged = true; }
+  if (k === 'k') { playerRig.position.addScaledVector(fwd, -step); nudged = true; }
+  if (k === 'j') { playerRig.position.addScaledVector(right, -step); nudged = true; }
+  if (k === 'l') { playerRig.position.addScaledVector(right, step); nudged = true; }
+  if (k === 'u') { playerRig.position.y += step; nudged = true; }
+  if (k === 'o') { playerRig.position.y -= step; nudged = true; }
+
+  if (nudged) {
+    updateCoordsDisplay();
+    setHud('Nudged. Rig = (' +
+      playerRig.position.x.toFixed(2) + ', ' +
+      playerRig.position.y.toFixed(2) + ', ' +
+      playerRig.position.z.toFixed(2) + ')');
+  }
 }
 
 // ---------------------------------------------------------------
@@ -401,6 +490,9 @@ function setupTabs() {
       panels.forEach(p => p.classList.remove('active'));
       btn.classList.add('active');
       document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
+      // Preview that trial's spawn immediately
+      const idx = parseInt(btn.dataset.tab, 10) - 1;
+      applySpawnToRig(trialConfigs[idx].spawn);
     });
   });
 }
@@ -430,19 +522,24 @@ function bindSpawn(prefix, cfg) {
   const yEl = document.getElementById(prefix + '-spawn-y');
   const zEl = document.getElementById(prefix + '-spawn-z');
   const rEl = document.getElementById(prefix + '-spawn-rot');
+  const fEl = document.getElementById(prefix + '-spawn-fwd');
   const apply = () => {
     cfg.spawn.x = parseFloat(xEl.value) || 0;
     cfg.spawn.y = parseFloat(yEl.value) || 1.6;
     cfg.spawn.z = parseFloat(zEl.value) || 0;
     cfg.spawn.rotY = (parseFloat(rEl.value) || 0) * Math.PI / 180;
+    cfg.spawn.forward = parseFloat(fEl.value) || 0;
+
+    // Live preview only if this config is currently displayed
     if (currentTrialIndex === trialConfigs.indexOf(cfg)) {
-      lockedEyeY = cfg.spawn.y;
+      applySpawnToRig(cfg.spawn);
     }
   };
   xEl.addEventListener('input', apply);
   yEl.addEventListener('input', apply);
   zEl.addEventListener('input', apply);
   rEl.addEventListener('input', apply);
+  fEl.addEventListener('input', apply);
   apply();
 }
 
@@ -545,10 +642,7 @@ function applyTrialConfig(cfg, onReady) {
   geckoOnRight = cfg.geckoOnRight;
   lastLayerSignature = '';
 
-  camera.position.set(cfg.spawn.x, cfg.spawn.y, cfg.spawn.z);
-  camera.rotation.order = 'YXZ';
-  camera.rotation.set(0, cfg.spawn.rotY, 0);
-  lockedEyeY = cfg.spawn.y;
+  applySpawnToRig(cfg.spawn);
 
   if (geckoMesh) {
     geckoMesh.geometry.dispose();
@@ -878,7 +972,7 @@ function processXRInput(delta) {
   }
 
   if (walkX !== 0 || walkY !== 0) {
-    const yaw = getCameraYaw();
+    const yaw = playerRig.rotation.y;
     const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
     const move = new THREE.Vector3()
@@ -886,21 +980,16 @@ function processXRInput(delta) {
       .addScaledVector(right, walkX);
     if (move.lengthSq() > 0) {
       move.normalize().multiplyScalar(walkSpeed * delta);
-      camera.position.x += move.x;
-      camera.position.z += move.z;
-      // Lock Y to eye height (realistic eye-level walking)
-      camera.position.y = lockedEyeY;
+      playerRig.position.x += move.x;
+      playerRig.position.z += move.z;
+      updateCoordsDisplay();
     }
   }
 
   if (turn !== 0) {
-    camera.rotation.y -= turn * TURN_SPEED * delta;
+    playerRig.rotation.y -= turn * TURN_SPEED * delta;
+    updateCoordsDisplay();
   }
-}
-
-function getCameraYaw() {
-  const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
-  return e.y;
 }
 
 // ---------------------------------------------------------------
