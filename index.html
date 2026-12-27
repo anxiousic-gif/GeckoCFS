@@ -274,7 +274,6 @@ const keys = {};
 let audioListener = null;
 let audioSound = null;
 let audioReady = false;
-let audioUrl = '';
 
 // 3D question panel
 let questionPanel = null;
@@ -333,11 +332,10 @@ function init() {
   maskGroup.position.copy(geckoGroup.position);
   maskGroup.quaternion.copy(geckoGroup.quaternion);
   camera.add(maskGroup);
-  maskGroup.visible = false;   // no mask until a trial starts
 
   geckoMaterial = new THREE.MeshBasicMaterial({
     transparent: true, opacity: currentOpacity, color: GECKO_TINT.clone(),
-    depthWrite: false, depthTest: false, toneMapped: true, side: THREE.DoubleSide
+    depthWrite: false, depthTest: true, toneMapped: true, side: THREE.DoubleSide
   });
   geckoMesh = new THREE.Mesh(new THREE.PlaneGeometry(currentGeckoW, currentGeckoH), geckoMaterial);
   geckoMesh.position.z = 0.001;
@@ -360,7 +358,7 @@ function init() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(innerWidth, innerHeight);
   renderer.xr.enabled = true;
-  renderer.xr.setFramebufferScaleFactor(1.2);
+  renderer.xr.setFramebufferScaleFactor(2.5);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -404,19 +402,17 @@ function init() {
 // ---------------------------------------------------------------
 function loadAudio(url) {
   if (!url || !audioListener) return;
-  const wasPlaying = !!audioSound?.isPlaying;
-  stopBGM();
-  audioUrl = url;
+  if (audioSound) {
+    try { audioSound.stop(); } catch (_) {}
+  }
   audioReady = false;
   const loader = new THREE.AudioLoader();
   loader.load(url, (buffer) => {
-    if (url !== audioUrl) return;
     audioSound = new THREE.Audio(audioListener);
     audioSound.setBuffer(buffer);
     audioSound.setLoop(true);
     audioSound.setVolume(trialConfigs[currentTrialIndex].audioVolume);
     audioReady = true;
-    if (wasPlaying || trialState === 'running') startBGM();
     console.log('[CFS] Audio loaded:', url);
     setHud('Audio loaded ✓');
   }, undefined, (err) => {
@@ -539,18 +535,9 @@ function showQuestionPanel(title, question, options) {
 
 function positionPanelInFront() {
   if (!questionPanel) return;
-  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-  fwd.y = 0;
-  if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
-  fwd.normalize();
-  questionPanel.position.copy(camera.position).addScaledVector(fwd, 1.6);
-  questionPanel.position.y -= 0.1;
-  questionPanel.rotation.set(0, Math.atan2(-fwd.x, -fwd.z), 0);
-}
-
-function setTimerText(ms) {
-  const text = 'Time: ' + Math.max(0, Math.ceil(ms / 1000)) + ' s';
-  if (text !== qpTimerText) { qpTimerText = text; drawQuestionPanel(); }
+  const eyeY = trialConfigs[currentTrialIndex].spawn.y;
+  questionPanel.position.set(0, eyeY - 0.1, -1.6);
+  questionPanel.rotation.set(0, 0, 0);
 }
 
 function hideQuestionPanel() {
@@ -629,7 +616,6 @@ function updateCoordsDisplay() {
 }
 
 function onKeyDown(e) {
-  if (e.target.matches?.('input[type="text"]')) return;
   const k = e.key.toLowerCase();
   keys[k] = true;
   const step = 0.25;
@@ -749,7 +735,6 @@ function setupControls() {
       c.classList.contains('collapsed') ? '+' : '–';
   });
   addEventListener('keydown', e => {
-    if (e.target.matches?.('input[type="text"]')) return;
     if (e.key === 'c' || e.key === 'C') {
       const c = document.getElementById('controls');
       c.classList.toggle('collapsed');
@@ -774,7 +759,6 @@ function onFinishSettings() {
 
 function onStartTrial() {
   if (!settingsLocked || trialState !== 'idle') return;
-  trialState = 'loading';
   // Resume audio context (user gesture)
   if (audioListener && audioListener.context.state === 'suspended') {
     audioListener.context.resume().catch(()=>{});
@@ -808,8 +792,7 @@ function applyTrialConfig(cfg, onReady) {
   geckoOnRight = cfg.geckoOnRight;
   lastLayerSignature = '';
   applySpawnToRig(cfg.spawn);
-  if (cfg.audioFile !== audioUrl) loadAudio(cfg.audioFile);
-  else if (audioSound) audioSound.setVolume(cfg.audioVolume);
+  if (audioSound) audioSound.setVolume(cfg.audioVolume);
   if (geckoMesh) {
     geckoMesh.geometry.dispose();
     geckoMesh.geometry = new THREE.PlaneGeometry(currentGeckoW, currentGeckoH);
@@ -940,7 +923,7 @@ function makeCutoutCanvas(raw, threshold) {
     if (lum > threshold) { data[i+3] = 0; }
     else if (lum > threshold - 30) {
       const alpha = Math.max(0, (lum - (threshold - 30)) / 30);
-      data[i+3] = Math.min(data[i+3], Math.floor(255 * (1 - alpha)));
+      data[i+3] = Math.floor(255 * (1 - alpha));
     }
   }
   ctx.putImageData(imageData, 0, 0);
@@ -1074,8 +1057,6 @@ function onXRSessionStart() {
   flashAccumulator = 0;
   lastLayerSignature = '';
   inVR = true;
-  prevButtons.left.trigger = true;
-  prevButtons.right.trigger = true;
   const cfg = trialConfigs[currentTrialIndex];
   applySpawnToRig(cfg.spawn);
   if (finishPressed) {
@@ -1120,7 +1101,13 @@ function ensureXRLayers() {
 // ---------------------------------------------------------------
 function getHeadForwardFlat() {
   const q = new THREE.Quaternion();
-  camera.getWorldQuaternion(q);   // keeps the rig rotation in VR too
+  if (renderer.xr.isPresenting) {
+    const xrCam = renderer.xr.getCamera();
+    if (xrCam) xrCam.getWorldQuaternion(q);
+    else camera.getWorldQuaternion(q);
+  } else {
+    camera.getWorldQuaternion(q);
+  }
   const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
   fwd.y = 0;
   if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
@@ -1128,7 +1115,7 @@ function getHeadForwardFlat() {
 }
 function getHeadRightFlat() {
   const fwd = getHeadForwardFlat();
-  return new THREE.Vector3(-fwd.z, 0, fwd.x).normalize();
+  return new THREE.Vector3(fwd.z, 0, -fwd.x).normalize();
 }
 
 function processXRInput(delta) {
@@ -1140,45 +1127,42 @@ function processXRInput(delta) {
       for (const src of session.inputSources) {
         if (!src.gamepad) continue;
         const axes = src.gamepad.axes;
-        const stick = axes.length >= 4 ? 2 : 0;   // Quest thumbstick = axes 2 and 3
         if (axes.length >= 2 && src.handedness === 'left') {
-          let ax = axes[stick], ay = axes[stick + 1];
+          let ax = axes[0], ay = axes[1];
           if (Math.abs(ax) < MOVE_DEADZONE) ax = 0;
           if (Math.abs(ay) < MOVE_DEADZONE) ay = 0;
           walkX = ax;
           walkY = ay;
         }
         if (qpVisible && qpMode === 'question' && src.handedness === 'left' && axes.length >= 2) {
-          const ay = axes[stick + 1];   // up is negative
-          if (ay < -0.7 && !prevButtons.left.up) {
+          const ay = axes[1];
+          if (ay > 0.7 && !prevButtons.left.up) {
             prevButtons.left.up = true;
             qpSelected = Math.max(0, qpSelected - 1);
             drawQuestionPanel();
-          } else if (ay >= -0.3) {
+          } else if (ay <= 0.3) {
             prevButtons.left.up = false;
           }
-          if (ay > 0.7 && !prevButtons.left.down) {
+          if (ay < -0.7 && !prevButtons.left.down) {
             prevButtons.left.down = true;
             qpSelected = Math.min(qpOptions.length - 1, qpSelected + 1);
             drawQuestionPanel();
-          } else if (ay <= 0.3) {
+          } else if (ay >= -0.3) {
             prevButtons.left.down = false;
           }
         }
         const buttons = src.gamepad.buttons;
         if (buttons && buttons.length > 0) {
-          // 0 = trigger, 4 = A / X
-          const pressed = buttons[0].pressed || !!buttons[4]?.pressed;
-          const key = src.handedness === 'right' ? 'right' : 'left';
+          const pressed = buttons[0].pressed;
+          const key = src.handedness || 'left';
           if (pressed && !prevButtons[key].trigger) {
             prevButtons[key].trigger = true;
+            // First trigger press also unlocks audio
             if (audioListener && audioListener.context.state === 'suspended') {
               audioListener.context.resume().catch(()=>{});
             }
-            if (trialState !== 'done') startBGM();
-            if (trialState === 'idle' && settingsLocked) {
-              onStartTrial();
-            } else if (qpVisible && qpMode === 'question' && qpSelected >= 0) {
+            if (!audioSound?.isPlaying) startBGM();
+            if (qpVisible && qpMode === 'question' && qpSelected >= 0) {
               confirmAnswer(qpSelected);
             }
           } else if (!pressed) {
@@ -1218,28 +1202,19 @@ function confirmAnswer(idx) {
 }
 
 function recordAndAdvance() {
-  const answer = questionSelected < 0 ? null : questionSelected;
   if (trialState === 'q1') {
-    if (currentTrialIndex === 0) recordedAnswers.trial1.q1 = answer;
-    else recordedAnswers.trial2.q1 = answer;
+    if (currentTrialIndex === 0) recordedAnswers.trial1.q1 = questionSelected;
+    else recordedAnswers.trial2.q1 = questionSelected;
     trialState = 'q2';
     questionTimer = QUESTION_SECONDS * 1000;
     questionSelected = -1;
     showQuestionPanel('Q2', 'What did you notice?', ['1. A dog', '2. A Gecko', '3. A tree', '4. Others']);
   } else if (trialState === 'q2') {
-    if (currentTrialIndex === 0) recordedAnswers.trial1.q2 = answer;
-    else recordedAnswers.trial2.q2 = answer;
-    if (currentTrialIndex === 0) {
-      trialState = 'gap';
-      gapTimer = GAP_SECONDS * 1000;
-      showGapPanel();
-    } else {
-      trialState = 'done';
-      stopBGM();
-      showResultsPanel();
-      document.getElementById('reveal-btn').style.display = 'inline-block';
-      setHud('All trials complete.');
-    }
+    if (currentTrialIndex === 0) recordedAnswers.trial1.q2 = questionSelected;
+    else recordedAnswers.trial2.q2 = questionSelected;
+    trialState = 'gap';
+    gapTimer = GAP_SECONDS * 1000;
+    showGapPanel();
   }
 }
 
@@ -1270,7 +1245,7 @@ function render(time) {
     const interval = 1000 / flashHz;
     flashAccumulator += deltaMs;
     if (flashAccumulator >= interval) {
-      flashAccumulator %= interval;
+      flashAccumulator = 0;
       refreshMondrian();
     }
   }
@@ -1290,6 +1265,10 @@ function render(time) {
     if (geckoVisible) camera.layers.enable(LAYER_GECKO);
   }
 
+  if (qpVisible && questionPanel) {
+    positionPanelInFront();
+  }
+
   if (trialState === 'running') {
     trialElapsed += deltaMs;
     if (trialElapsed >= trialDurationMs) {
@@ -1300,26 +1279,34 @@ function render(time) {
     }
   } else if (trialState === 'q1' || trialState === 'q2') {
     questionTimer -= deltaMs;
-    setTimerText(questionTimer);
+    qpTimerText = 'Time: ' + Math.max(0, Math.ceil(questionTimer / 1000)) + ' s';
+    drawQuestionPanel();
     if (questionTimer <= 0) {
       recordAndAdvance();
     }
   } else if (trialState === 'gap') {
     gapTimer -= deltaMs;
-    setTimerText(gapTimer);
+    qpTimerText = 'Time: ' + Math.max(0, Math.ceil(gapTimer / 1000)) + ' s';
+    drawQuestionPanel();
     if (gapTimer <= 0) {
       hideQuestionPanel();
-      trialState = 'loading';   // stops this block running again while map2 loads
-      currentTrialIndex = 1;
-      applyTrialConfig(trialConfigs[1], () => {
-        trialState = 'running';
-        trialElapsed = 0;
-        geckoTimer = 0;
-        flashAccumulator = 0;
-        geckoVisible = true;
-        setWorldVisible(true);
-        setHud('Trial 2 started.');
-      });
+      if (currentTrialIndex === 0) {
+        currentTrialIndex = 1;
+        applyTrialConfig(trialConfigs[1], () => {
+          trialState = 'running';
+          trialElapsed = 0;
+          geckoTimer = 0;
+          geckoVisible = true;
+          setWorldVisible(true);
+          setHud('Trial 2 started.');
+        });
+      } else {
+        trialState = 'done';
+        stopBGM();
+        showResultsPanel();
+        document.getElementById('reveal-btn').style.display = 'inline-block';
+        setHud('All trials complete.');
+      }
     }
   }
 
