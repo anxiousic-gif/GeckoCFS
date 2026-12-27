@@ -86,7 +86,7 @@
   #trial-ui {
     position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
     background:rgba(0,0,0,.92); border:1px solid #555; border-radius:12px;
-    padding:22px 28px; z-index:1001; display:none; min-width:360px;
+    padding:22px 28px; z-index:1001; display:none; min-width:380px;
     text-align:left; font-size:16px;
   }
   #trial-ui h2 { margin:0 0 8px 0; font-size:20px; color:#9cf; }
@@ -95,6 +95,30 @@
                    background:#1a1a1a; cursor:pointer; transition:background .12s; }
   #trial-ui .opt.sel { background:#0078d4; border-color:#0078d4; }
   #trial-ui .timer { color:#9cf; font-weight:600; margin-top:10px; font-size:14px; }
+
+  #reveal-btn {
+    position:absolute; bottom:30px; left:50%; transform:translateX(-50%);
+    padding:14px 32px; font-size:18px; font-weight:700;
+    background:#00a060; color:#fff; border:none; border-radius:8px;
+    cursor:pointer; z-index:1002; display:none;
+    box-shadow:0 4px 16px rgba(0,0,0,.6);
+  }
+  #reveal-btn:hover { background:#00c070; }
+
+  #answers-panel {
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    background:rgba(0,40,0,.95); border:2px solid #00a060; border-radius:12px;
+    padding:24px 32px; z-index:1003; display:none; min-width:460px;
+    text-align:left; font-size:15px; color:#cfffcf; font-family:monospace;
+    line-height:1.6;
+  }
+  #answers-panel h2 { margin:0 0 12px 0; font-size:20px; color:#00ff80; }
+  #answers-panel pre { margin:0; white-space:pre-wrap; font-family:monospace; }
+  #answers-panel button {
+    margin-top:16px; padding:8px 16px; background:#00a060; color:#fff;
+    border:none; border-radius:6px; cursor:pointer; font-size:14px; font-weight:600;
+  }
+  #answers-panel button:hover { background:#00c070; }
 </style>
 <script type="importmap">
 {
@@ -133,7 +157,6 @@
       <button class="tab-btn" data-tab="2">Trial 2</button>
     </div>
 
-    <!-- TRIAL 1 -->
     <div class="tab-panel active" id="panel-1">
       <label><span>Map file</span><input type="text" id="t1-map" value="./map.glb"></label>
       <label><span>Target file (overlay)</span><input type="text" id="t1-target" value="./gecko.png"></label>
@@ -150,7 +173,6 @@
           <label><span>Forward nudge (m)</span><input type="text" id="t1-spawn-fwd" value="0"></label>
         </div>
         <button id="preview-toggle-btn" style="width:100%;margin-top:6px;">👁 Preview spawn (off)</button>
-        <div class="hint">Turn Preview ON, nudge with I/K/J/L/U/O until you're facing the right way, then copy the coords here.</div>
       </div>
 
       <label><span>Stimulus scale <span id="t1-scale-val" class="value">1.75×</span></span>
@@ -183,7 +205,6 @@
       </div>
     </div>
 
-    <!-- TRIAL 2 -->
     <div class="tab-panel" id="panel-2">
       <label><span>Map file</span><input type="text" id="t2-map" value="./map2.glb"></label>
 
@@ -226,8 +247,16 @@
 </div>
 
 <button id="start-btn-floating" disabled>Start trial</button>
+<button id="reveal-btn" style="display:none;">Reveal answers</button>
 
 <div id="trial-ui"></div>
+
+<div id="answers-panel">
+  <h2>📋 Recorded Answers</h2>
+  <pre id="answers-text"></pre>
+  <button id="download-answers-btn">⬇ Download answers.txt</button>
+  <button id="close-answers-btn" style="background:#555;margin-left:8px;">Close</button>
+</div>
 
 <script>
 (function () {
@@ -272,6 +301,9 @@ const GECKO_TINT = new THREE.Color(0xe8e2d8);
 const GECKO_ON_SECONDS = 2.0, GECKO_OFF_SECONDS = 2.0;
 const QUESTION_SECONDS = 20, GAP_SECONDS = 15;
 
+const Q1_OPTIONS = ['Yes', 'No'];
+const Q2_OPTIONS = ['A dog', 'A Gecko', 'A tree', 'Others'];
+
 // ---------------------------------------------------------------
 // Trial configs
 // ---------------------------------------------------------------
@@ -301,7 +333,7 @@ let geckoSourceCanvas = null, geckoRawCanvas = null, geckoUsesFallback = false;
 let geckoVisible = false, geckoTimer = 0;
 
 let settingsLocked = false;
-let trialState = 'idle';
+let trialState = 'idle';   // idle | running | q1 | q2 | gap | done
 let trialElapsed = 0, questionTimer = 0, questionSelected = -1;
 let q1Answer = null, q2Answer = null, gapTimer = 0;
 let currentTrialIndex = 0;
@@ -318,13 +350,15 @@ let previewMode = false;
 const keys = {};
 let bgm = null;
 
-// XR input state (read in render loop, not on event)
+// XR input state
 let xrLeftAxes = { x: 0, y: 0 };
 let xrRightAxes = { x: 0, y: 0 };
-let xrLeftTrigger = 0;
-let xrRightTrigger = 0;
-let xrLeftGrip = 0;
-let xrRightGrip = 0;
+
+// Answers storage
+const answers = {
+  trial1: { q1: null, q2: null },
+  trial2: { q1: null, q2: null }
+};
 
 // ================================================================
 // Init
@@ -342,7 +376,6 @@ function init() {
   scene.add(dir2);
   scene.add(new THREE.AmbientLight(0xffffff, 0.35));
 
-  // Player rig: carries world position + yaw. Headset drives child camera.
   playerRig = new THREE.Group();
   scene.add(playerRig);
 
@@ -417,6 +450,11 @@ function init() {
 
   document.getElementById('finish-btn').addEventListener('click', onFinishSettings);
   document.getElementById('start-btn-floating').addEventListener('click', onStartTrial);
+  document.getElementById('reveal-btn').addEventListener('click', onRevealAnswers);
+  document.getElementById('download-answers-btn').addEventListener('click', onDownloadAnswers);
+  document.getElementById('close-answers-btn').addEventListener('click', () => {
+    document.getElementById('answers-panel').style.display = 'none';
+  });
 
   applySpawnToRig(trialConfigs[0].spawn);
   updateCoordsDisplay();
@@ -438,13 +476,12 @@ function stopBGM() {
 }
 
 // ---------------------------------------------------------------
-// Rig placement — IMPORTANT: only move rig X/Z + yaw, not camera local transform
+// Rig placement
 // ---------------------------------------------------------------
 function applySpawnToRig(spawn) {
   playerRig.position.set(spawn.x, 0, spawn.z);
   playerRig.rotation.set(0, spawn.rotY, 0);
 
-  // Only set camera local position OUTSIDE VR (headset owns it inside VR)
   if (!renderer.xr.isPresenting) {
     camera.position.set(0, spawn.y, 0);
     camera.rotation.set(0, 0, 0);
@@ -468,7 +505,6 @@ function updateCoordsDisplay() {
   const yawEl = document.getElementById('cd-yaw');
   if (!xEl || !playerRig) return;
 
-  // In VR, get real head world position via XR camera
   let cx, cy, cz;
   if (renderer.xr.isPresenting) {
     const xrCam = renderer.xr.getCamera();
@@ -539,7 +575,9 @@ function setupTabs() {
       btn.classList.add('active');
       document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
       const idx = parseInt(btn.dataset.tab, 10) - 1;
+      currentTrialIndex = idx;
       applySpawnToRig(trialConfigs[idx].spawn);
+      loadMap(trialConfigs[idx].mapFile, () => {});
     });
   });
 }
@@ -633,7 +671,7 @@ function setupControls() {
   pvBtn.addEventListener('click', () => {
     previewMode = !previewMode;
     pvBtn.classList.toggle('on', previewMode);
-    pvBtn.textContent = previewMode ? '👁 Preview spawn (ON — nudge with I/K/J/L)' : '👁 Preview spawn (off)';
+    pvBtn.textContent = previewMode ? '👁 Preview spawn (ON)' : '👁 Preview spawn (off)';
     if (previewMode) {
       applySpawnToRig(trialConfigs[currentTrialIndex].spawn);
     }
@@ -713,6 +751,12 @@ function applyTrialConfig(cfg, onReady) {
   }
   refreshMondrian();
 
+  if (mapRoot) {
+    scene.remove(mapRoot);
+    disposeObject(mapRoot);
+    mapRoot = null;
+  }
+
   loadMap(cfg.mapFile, () => {
     loadTargetForTrial(cfg, onReady);
   });
@@ -722,10 +766,16 @@ function applyTrialConfig(cfg, onReady) {
 // Map loading
 // ---------------------------------------------------------------
 function loadMap(url, onReady) {
+  if (mapRoot) {
+    scene.remove(mapRoot);
+    disposeObject(mapRoot);
+    mapRoot = null;
+  }
+
   const loader = new GLTFLoader();
   loader.load(url, (gltf) => {
-    if (mapRoot) { scene.remove(mapRoot); disposeObject(mapRoot); }
     mapRoot = gltf.scene;
+    mapRoot.visible = true;
     mapRoot.traverse(o => {
       if (o.isMesh) {
         o.layers.set(LAYER_WORLD);
@@ -961,11 +1011,7 @@ function onEnterVR() {
   if (!('xr' in navigator)) return;
   startBGM();
   navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] })
-    .then(session => {
-      // Bind session input listener to read all gamepads
-      session.addEventListener('inputsourceschange', () => {});
-      renderer.xr.setSession(session);
-    })
+    .then(session => { renderer.xr.setSession(session); })
     .catch(err => setHud('XR failed: ' + err.message));
 }
 
@@ -990,12 +1036,20 @@ function ensureXRLayers() {
   const leftCam = xrCamera.cameras[0];
   const rightCam = xrCamera.cameras[1];
 
-  const leftLayers = [LAYER_WORLD];
-  const rightLayers = [LAYER_WORLD];
+  // When question UI or answers panel is visible, hide the map (only render UI)
+  const mapHidden = (trialState === 'q1' || trialState === 'q2' || trialState === 'gap' || trialState === 'done');
+
+  const leftLayers = [];
+  const rightLayers = [];
+
+  if (!mapHidden) {
+    leftLayers.push(LAYER_WORLD);
+    rightLayers.push(LAYER_WORLD);
+  }
 
   if (maskOnLeft) leftLayers.push(LAYER_MASK);
   if (maskOnRight) rightLayers.push(LAYER_MASK);
-  if (geckoVisible) {
+  if (geckoVisible && !mapHidden) {
     if (geckoOnLeft) leftLayers.push(LAYER_GECKO);
     if (geckoOnRight) rightLayers.push(LAYER_GECKO);
   }
@@ -1010,13 +1064,11 @@ function ensureXRLayers() {
 }
 
 // ---------------------------------------------------------------
-// XR input — read from session.inputSources each frame
+// XR input
 // ---------------------------------------------------------------
 function readXRInputs() {
   xrLeftAxes.x = 0; xrLeftAxes.y = 0;
   xrRightAxes.x = 0; xrRightAxes.y = 0;
-  xrLeftTrigger = 0; xrRightTrigger = 0;
-  xrLeftGrip = 0; xrRightGrip = 0;
 
   const session = renderer.xr.getSession();
   if (!session || !session.inputSources) return;
@@ -1026,71 +1078,43 @@ function readXRInputs() {
     if (!gp) continue;
     const hand = src.handedness;
     const axes = gp.axes || [];
-    const buttons = gp.buttons || [];
 
-    // Read primary 2D stick. Quest 3 sometimes puts the stick at axes[0,1]
-    // and sometimes axes[2,3]. Try both and pick the one that's non-zero.
     let ax = 0, ay = 0;
     if (axes.length >= 2) {
       const a0 = axes[0] || 0, a1 = axes[1] || 0;
       const a2 = axes.length >= 4 ? (axes[2] || 0) : 0;
       const a3 = axes.length >= 4 ? (axes[3] || 0) : 0;
-      // Prefer the pair with larger magnitude
       if (Math.abs(a0) + Math.abs(a1) >= Math.abs(a2) + Math.abs(a3)) {
         ax = a0; ay = a1;
       } else {
         ax = a2; ay = a3;
       }
     }
-
-    // Apply deadzone
     if (Math.abs(ax) < MOVE_DEADZONE) ax = 0;
     if (Math.abs(ay) < MOVE_DEADZONE) ay = 0;
 
-    // Triggers: button 0 = trigger, 1 = grip
-    const trigger = buttons[0] ? (buttons[0].value || 0) : 0;
-    const grip    = buttons[1] ? (buttons[1].value || 0) : 0;
-
     if (hand === 'left') {
       xrLeftAxes.x = ax; xrLeftAxes.y = ay;
-      xrLeftTrigger = trigger; xrLeftGrip = grip;
     } else if (hand === 'right') {
       xrRightAxes.x = ax; xrRightAxes.y = ay;
-      xrRightTrigger = trigger; xrRightGrip = grip;
-    } else {
-      // Unknown hand: use whichever stick is being pushed
-      if (Math.abs(ax) + Math.abs(ay) > 0) {
-        xrLeftAxes.x = ax; xrLeftAxes.y = ay;
-      }
     }
   }
 }
 
-// ---------------------------------------------------------------
-// Movement + turning
-// ---------------------------------------------------------------
 function processMovement(delta) {
   readXRInputs();
 
   let walkX = 0, walkY = 0, turn = 0;
 
   if (renderer.xr.isPresenting) {
-    // Left stick = walk. Quest Y is -1 for forward; invert for Three.
     walkX = xrLeftAxes.x;
     walkY = xrLeftAxes.y;
-    // If left stick is idle, allow right stick to walk too (fallback)
     if (walkX === 0 && walkY === 0) {
       walkX = xrRightAxes.x;
       walkY = xrRightAxes.y;
     }
-    // Right stick X = turn only when left is walking
-    if (walkX !== 0 || walkY !== 0) {
-      turn = xrRightAxes.x * 0.5;
-    } else {
-      turn = xrRightAxes.x;
-    }
+    turn = xrRightAxes.x;
   } else {
-    // Desktop fallback
     if (keys['w']) walkY = -1;
     if (keys['s']) walkY = 1;
     if (keys['a']) walkX = -1;
@@ -1099,15 +1123,12 @@ function processMovement(delta) {
     if (keys['arrowright']) turn = 1;
   }
 
-  // Move playerRig (not camera!) — headset pose rides on top
   if (walkX !== 0 || walkY !== 0) {
-    // Forward relative to player yaw
     const yaw = playerRig.rotation.y;
     const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
     const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
 
-    // Quest stick Y: up = -1 (forward), down = +1 (back)
-    const forwardAmount = -walkY;   // + when pushed forward
+    const forwardAmount = -walkY;
     const strafeAmount  = walkX;
 
     const move = new THREE.Vector3()
@@ -1122,7 +1143,6 @@ function processMovement(delta) {
     }
   }
 
-  // Turn playerRig (not camera) — yaw is owned by the rig
   if (turn !== 0) {
     playerRig.rotation.y -= turn * TURN_SPEED * delta;
     updateCoordsDisplay();
@@ -1164,15 +1184,19 @@ function render(time) {
     refreshMondrian();
   }
 
+  // Thumbstick movement always active (including during questions)
   processMovement(deltaSec);
 
   if (renderer.xr.isPresenting) {
     ensureXRLayers();
   } else {
+    const mapHidden = (trialState === 'q1' || trialState === 'q2' || trialState === 'gap' || trialState === 'done');
     camera.layers.disableAll();
-    camera.layers.enable(LAYER_WORLD);
-    camera.layers.enable(LAYER_MASK);
-    if (geckoVisible) camera.layers.enable(LAYER_GECKO);
+    if (!mapHidden) {
+      camera.layers.enable(LAYER_WORLD);
+      camera.layers.enable(LAYER_MASK);
+      if (geckoVisible) camera.layers.enable(LAYER_GECKO);
+    }
   }
 
   // Trial timing
@@ -1182,7 +1206,7 @@ function render(time) {
       trialState = 'q1';
       questionTimer = QUESTION_SECONDS * 1000;
       questionSelected = -1;
-      showQuestionUI('Trial ended', 'Q1: Did you notice anything?', ['1. Yes', '2. No']);
+      showQuestionUI('Trial ended', 'Q1: Did you notice anything?', Q1_OPTIONS.map((o, i) => (i + 1) + '. ' + o));
     }
   } else if (trialState === 'q1') {
     questionTimer -= deltaMs;
@@ -1192,36 +1216,44 @@ function render(time) {
       trialState = 'q2';
       questionTimer = QUESTION_SECONDS * 1000;
       questionSelected = -1;
-      showQuestionUI('Q2', 'What did you notice?', ['1. A dog', '2. A Gecko', '3. A tree', '4. Others']);
+      showQuestionUI('Q2', 'What did you notice?', Q2_OPTIONS.map((o, i) => (i + 1) + '. ' + o));
     }
   } else if (trialState === 'q2') {
     questionTimer -= deltaMs;
     updateTimerUI(questionTimer);
     if (questionTimer <= 0) {
       q2Answer = questionSelected;
-      trialState = 'gap';
-      gapTimer = GAP_SECONDS * 1000;
-      showGapUI();
+      // Store answers for this trial
+      const key = currentTrialIndex === 0 ? 'trial1' : 'trial2';
+      answers[key].q1 = q1Answer !== null ? q1Answer : null;
+      answers[key].q2 = q2Answer !== null ? q2Answer : null;
+
+      if (currentTrialIndex === 0) {
+        trialState = 'gap';
+        gapTimer = GAP_SECONDS * 1000;
+        showGapUI();
+      } else {
+        // Trial 2 ended — show reveal button
+        trialState = 'done';
+        hideTrialUI();
+        document.getElementById('reveal-btn').style.display = 'inline-block';
+        stopBGM();
+        setHud('All trials complete. Press "Reveal answers".');
+      }
     }
   } else if (trialState === 'gap') {
     gapTimer -= deltaMs;
     updateTimerUI(gapTimer);
     if (gapTimer <= 0) {
       hideTrialUI();
-      if (currentTrialIndex === 0) {
-        currentTrialIndex = 1;
-        applyTrialConfig(trialConfigs[1], () => {
-          trialState = 'running';
-          trialElapsed = 0;
-          geckoTimer = 0;
-          geckoVisible = true;
-          setHud('Trial 2 started.');
-        });
-      } else {
-        trialState = 'done';
-        stopBGM();
-        setHud('All trials complete.');
-      }
+      currentTrialIndex = 1;
+      applyTrialConfig(trialConfigs[1], () => {
+        trialState = 'running';
+        trialElapsed = 0;
+        geckoTimer = 0;
+        geckoVisible = true;
+        setHud('Trial 2 started. Map: ' + trialConfigs[1].mapFile);
+      });
     }
   }
 
@@ -1287,6 +1319,59 @@ function showGapUI() {
 function hideTrialUI() {
   const el = document.getElementById('trial-ui');
   el.style.display = 'none';
+}
+
+// ---------------------------------------------------------------
+// Answers
+// ---------------------------------------------------------------
+function buildAnswersText() {
+  const t1 = answers.trial1;
+  const t2 = answers.trial2;
+  const q1v = v => v === null || v === undefined ? '(no answer)' : Q1_OPTIONS[v];
+  const q2v = v => v === null || v === undefined ? '(no answer)' : Q2_OPTIONS[v];
+  return [
+    'CFS Experiment — Recorded Answers',
+    'Timestamp: ' + new Date().toISOString(),
+    '',
+    'Trial 1:',
+    '  Q1 (Did you notice anything?): ' + q1v(t1.q1),
+    '  Q2 (What did you notice?): ' + q2v(t1.q2),
+    '',
+    'Trial 2:',
+    '  Q1 (Did you notice anything?): ' + q1v(t2.q1),
+    '  Q2 (What did you notice?): ' + q2v(t2.q2)
+  ].join('\n');
+}
+
+function onRevealAnswers() {
+  const text = buildAnswersText();
+  document.getElementById('answers-text').textContent = text;
+  document.getElementById('answers-panel').style.display = 'block';
+  document.getElementById('reveal-btn').style.display = 'none';
+  setHud('Answers revealed. Check the green panel or download the file.');
+
+  // Log to browser console so you can also see it via chrome://inspect
+  console.log('[CFS] Answers:\n' + text);
+
+  // Try clipboard copy (may be blocked; ignore failure)
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).catch(() => {});
+  }
+}
+
+function onDownloadAnswers() {
+  const text = buildAnswersText();
+  const blob = new Blob([text], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'cfs_answers_' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, 100);
 }
 
 // ================================================================
