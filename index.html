@@ -5,91 +5,44 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Meta Quest 3 CFS – 2 trials</title>
 <style>
-  body { margin:0; padding:0; overflow:hidden; background:#111; font-family:sans-serif; color:#fff; }
-  #hud { position:absolute; top:10px; left:10px; font-size:13px; background:rgba(0,0,0,.65);
-         padding:10px; border-radius:4px; z-index:999; text-align:left; max-width:420px; line-height:1.45; }
-  #coords-display {
-    position:absolute; top:10px; right:10px; z-index:999;
-    background:rgba(0,80,160,.85); color:#fff; font-family:monospace;
-    padding:10px 14px; border-radius:6px; font-size:14px; line-height:1.5;
-    border:1px solid #4a9eff; text-align:left; min-width:230px;
-  }
+  body { margin:0; overflow:hidden; background:#111; font-family:sans-serif; color:#fff; }
+  #hud { position:absolute; top:10px; left:10px; font-size:13px; background:rgba(0,0,0,.7);
+         padding:10px; border-radius:4px; z-index:999; max-width:460px; line-height:1.45;
+         white-space:pre-line; }
+  #coords-display { position:absolute; top:10px; right:10px; z-index:999; background:rgba(0,80,160,.85);
+         font-family:monospace; padding:10px 14px; border-radius:6px; font-size:14px; min-width:230px; }
   #coords-display .row { display:flex; justify-content:space-between; gap:12px; }
   #coords-display .val { color:#9cf; font-weight:700; }
-  #coords-display .title { font-weight:700; margin-bottom:4px; color:#4a9eff; }
-  #vr-button { position:absolute; bottom:20px; left:50%; transform:translateX(-50%);
-               padding:12px 24px; font-size:18px; background:#0078d4; color:#fff; border:none;
-               border-radius:4px; cursor:pointer; z-index:999; }
-  #vr-button:disabled { background:#555; cursor:not-allowed; }
-  #controls {
-    position:absolute; bottom:20px; left:20px; z-index:1000;
-    background:rgba(20,20,20,.9); padding:14px 18px; border-radius:12px;
-    display:flex; flex-direction:column; gap:10px;
-    backdrop-filter:blur(8px); border:1px solid #444;
-    box-shadow:0 6px 18px rgba(0,0,0,.6);
-    font-size:13px; width:340px; text-align:left;
-    max-height:84vh; overflow-y:auto;
-  }
-  #controls.hidden { display:none; }
+  #vr-button, #reveal-btn { position:absolute; left:50%; transform:translateX(-50%); z-index:1002;
+         padding:12px 24px; font-size:18px; color:#fff; border:none; border-radius:6px; cursor:pointer; }
+  #vr-button { bottom:20px; background:#0078d4; }
+  #reveal-btn { bottom:80px; background:#00a060; display:none; }
+  #controls { position:absolute; bottom:20px; left:20px; z-index:1000; background:rgba(20,20,20,.92);
+         padding:14px 18px; border-radius:12px; border:1px solid #444; font-size:13px; width:350px;
+         max-height:72vh; overflow-y:auto; }
   #controls label { display:flex; flex-direction:column; gap:4px; color:#ddd; }
-  #controls input[type="range"] { width:100%; accent-color:#0078d4; }
-  #controls input[type="checkbox"] { accent-color:#0078d4; }
-  #controls input[type="text"] { background:#222; color:#fff; border:1px solid #555;
-                                 border-radius:4px; padding:4px 6px; font-size:12px; }
-  #controls button { background:#0078d4; color:#fff; border:none; padding:8px 12px;
-                     border-radius:6px; font-size:14px; font-weight:600; cursor:pointer; }
-  #controls button:hover:enabled { background:#1a8ae8; }
-  #controls button:disabled { background:#333; color:#777; cursor:not-allowed; }
-  #controls .row { display:flex; gap:8px; flex-wrap:wrap; }
-  #controls .row button { flex:1 1 45%; }
+  #controls label.check { flex-direction:row; align-items:center; gap:8px; }
+  #controls input[type="range"] { width:100%; }
+  #controls input[type="text"] { width:100%; box-sizing:border-box; background:#222; color:#fff;
+         border:1px solid #555; border-radius:4px; padding:4px 6px; font-size:12px; }
   #controls .value { color:#9cf; font-weight:600; }
-  #controls .hint { font-size:11px; color:#888; }
-  #controls-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-  #controls-title { font-weight:700; letter-spacing:.5px; }
-  #controls-toggle { background:#2a2a2a; border:1px solid #555; padding:2px 10px;
-                     font-size:18px; line-height:1.2; font-weight:700; min-width:32px; }
-  #controls.collapsed { width:auto; padding:10px 14px; }
+  #controls-header { display:flex; justify-content:space-between; align-items:center; gap:12px; font-weight:700; }
+  #controls.collapsed { width:auto; }
   #controls.collapsed #controls-body { display:none; }
-  #controls-body { display:flex; flex-direction:column; gap:10px; }
-  .tabs { display:flex; gap:6px; }
-  .tab-btn { flex:1; padding:8px 10px; background:#2a2a2a; border:1px solid #555;
-             color:#ddd; border-radius:6px; cursor:pointer; font-weight:600; font-size:13px; }
-  .tab-btn.active { background:#0078d4; border-color:#0078d4; color:#fff; }
-  .tab-panel { display:none; flex-direction:column; gap:9px; }
-  .tab-panel.active { display:flex; }
-  .section-sep { border-top:1px solid #333; padding-top:8px; margin-top:2px; }
-  .coord-row { display:flex; gap:6px; }
+  #controls-body, .tab-panel.active { display:flex; flex-direction:column; gap:9px; }
+  #controls-body { margin-top:10px; }
+  .tab-panel { display:none; }
+  .tabs, .coord-row { display:flex; gap:6px; }
   .coord-row label { flex:1; }
-  .coord-row input { width:100%; }
-  #start-btn-floating {
-    position:absolute; bottom:30px; left:50%; transform:translateX(-50%);
-    padding:16px 36px; font-size:20px; font-weight:700;
-    background:#0078d4; color:#fff; border:none; border-radius:8px;
-    cursor:pointer; z-index:1000; display:none;
-    box-shadow:0 4px 16px rgba(0,0,0,.6);
-  }
-  #start-btn-floating:hover { background:#1a8ae8; }
-  #start-btn-floating:disabled { background:#333; color:#777; cursor:not-allowed; }
-  #reveal-btn {
-    position:absolute; bottom:100px; left:50%; transform:translateX(-50%);
-    padding:14px 30px; font-size:18px; font-weight:700;
-    background:#c0392b; color:#fff; border:none; border-radius:8px;
-    cursor:pointer; z-index:1000; display:none;
-    box-shadow:0 4px 16px rgba(0,0,0,.6);
-  }
-  #reveal-btn:hover { background:#e74c3c; }
-  #trial-ui {
-    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
-    background:rgba(0,0,0,.92); border:1px solid #555; border-radius:12px;
-    padding:22px 28px; z-index:1001; display:none; min-width:360px;
-    text-align:left; font-size:16px;
-  }
-  #trial-ui h2 { margin:0 0 8px 0; font-size:20px; color:#9cf; }
-  #trial-ui .opts { display:flex; flex-direction:column; gap:8px; margin-top:12px; }
-  #trial-ui .opt { padding:10px 14px; border:1px solid #555; border-radius:8px;
-                   background:#1a1a1a; cursor:pointer; transition:background .12s; }
-  #trial-ui .opt.sel { background:#0078d4; border-color:#0078d4; }
-  #trial-ui .timer { color:#9cf; font-weight:600; margin-top:10px; font-size:14px; }
+  .tab-btn { flex:1; padding:8px; background:#2a2a2a; border:1px solid #555; color:#ddd;
+         border-radius:6px; cursor:pointer; font-weight:600; }
+  .tab-btn.active { background:#0078d4; border-color:#0078d4; color:#fff; }
+  .sep { border-top:1px solid #333; padding-top:8px; color:#aaa; font-size:12px; }
+  #answers-panel { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); z-index:1003;
+         display:none; min-width:460px; background:rgba(0,40,0,.96); border:2px solid #00a060;
+         border-radius:12px; padding:24px 32px; font-family:monospace; color:#cfffcf; }
+  #answers-panel button { margin-top:16px; margin-right:8px; padding:8px 16px; background:#00a060;
+         color:#fff; border:none; border-radius:6px; cursor:pointer; }
 </style>
 <script type="importmap">
 {
@@ -101,1246 +54,896 @@
 </script>
 </head>
 <body>
-<button id="vr-button">ENTER VR EXPERIMENT</button>
+
+<audio id="bgm" src="./audio.mp3" loop preload="auto"></audio>
+
+<button id="vr-button">Enter participant view</button>
+<button id="reveal-btn">Reveal answers</button>
 <div id="hud">Status: initializing…</div>
+
 <div id="coords-display">
-  <div class="title">📍 Current Position</div>
-  <div class="row"><span>X:</span><span class="val" id="cd-x">-6.00</span></div>
+  <div><b>📍 Current Position</b></div>
+  <div class="row"><span>X:</span><span class="val" id="cd-x">0.00</span></div>
   <div class="row"><span>Y:</span><span class="val" id="cd-y">1.60</span></div>
-  <div class="row"><span>Z:</span><span class="val" id="cd-z">-31.15</span></div>
+  <div class="row"><span>Z:</span><span class="val" id="cd-z">-1.37</span></div>
   <div class="row"><span>Yaw:</span><span class="val" id="cd-yaw">0°</span></div>
-  <div style="font-size:10px;color:#bfe0ff;margin-top:4px;">Nudge: I/K fwd/back · J/L left/right · U/O up/down</div>
+  <div style="font-size:10px;margin-top:4px;">Nudge: I/K fwd/back · J/L left/right · U/O up/down</div>
 </div>
 
 <div id="controls">
   <div id="controls-header">
-    <div id="controls-title">⚙️ CFS controls</div>
-    <button id="controls-toggle" title="Minimize / expand (C)">–</button>
+    <div>⚙️ CFS controls (C to hide)</div>
+    <button id="controls-toggle">–</button>
   </div>
   <div id="controls-body">
     <div class="tabs">
-      <button class="tab-btn active" data-tab="1">Trial 1</button>
-      <button class="tab-btn" data-tab="2">Trial 2</button>
+      <button class="tab-btn active" data-tab="0">Trial 1</button>
+      <button class="tab-btn" data-tab="1">Trial 2</button>
     </div>
-    <div class="tab-panel active" id="panel-1">
-      <label><span>Map file</span><input type="text" id="t1-map" value="./map.glb"></label>
-      <label><span>Target file (overlay)</span><input type="text" id="t1-target" value="./gecko.png"></label>
-      <label><span>Audio file</span><input type="text" id="t1-audio" value="./audio.mp3"></label>
-      <div class="section-sep">
-        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn (playerRig position)</div>
-        <div class="coord-row">
-          <label><span>X</span><input type="text" id="t1-spawn-x" value="-6"></label>
-          <label><span>Y (eye height)</span><input type="text" id="t1-spawn-y" value="1.6"></label>
-          <label><span>Z</span><input type="text" id="t1-spawn-z" value="-31.15"></label>
-        </div>
-        <div class="coord-row" style="margin-top:6px;">
-          <label><span>Rotation Y (°)</span><input type="text" id="t1-spawn-rot" value="0"></label>
-          <label><span>Forward nudge (m)</span><input type="text" id="t1-spawn-fwd" value="0"></label>
-        </div>
+
+    <div class="tab-panel active" id="panel-0">
+      <label>Map file<input type="text" id="t1-map" value="./map.glb"></label>
+      <label>Target file (overlay)<input type="text" id="t1-target" value="./gecko.png"></label>
+      <div class="sep">Spawn (playerRig position)</div>
+      <div class="coord-row">
+        <label>X<input type="text" id="t1-spawn-x" value="0"></label>
+        <label>Y (eye height)<input type="text" id="t1-spawn-y" value="1.6"></label>
+        <label>Z<input type="text" id="t1-spawn-z" value="-1.37"></label>
       </div>
-      <label><span>Stimulus scale <span id="t1-scale-val" class="value">1.75×</span></span>
+      <div class="coord-row">
+        <label>Rotation Y (°)<input type="text" id="t1-spawn-rot" value="0"></label>
+        <label>Forward nudge (m)<input type="text" id="t1-spawn-fwd" value="0"></label>
+      </div>
+      <label><span>Stimulus scale <span id="t1-scale-val" class="value"></span></span>
         <input type="range" id="t1-scale" min="0.5" max="2.5" step="0.05" value="1.75"></label>
-      <label><span>Gecko opacity <span id="t1-opacity-val" class="value">0.90</span></span>
-        <input type="range" id="t1-opacity" min="0.1" max="1.0" step="0.05" value="0.90"></label>
-      <label><span>Gecko blur <span id="t1-blur-val" class="value">1 px</span></span>
+      <label><span>Gecko opacity <span id="t1-opacity-val" class="value"></span></span>
+        <input type="range" id="t1-opacity" min="0.1" max="1" step="0.05" value="0.9"></label>
+      <label><span>Gecko blur <span id="t1-blur-val" class="value"></span></span>
         <input type="range" id="t1-blur" min="0" max="20" step="0.5" value="1"></label>
-      <label><span>Background cutoff <span id="t1-cutoff-val" class="value">255</span></span>
+      <label><span>Background cutoff <span id="t1-cutoff-val" class="value"></span></span>
         <input type="range" id="t1-cutoff" min="100" max="255" step="5" value="255"></label>
-      <label><span>Flash rate <span id="t1-flash-val" class="value">10 Hz</span></span>
+      <label><span>Flash rate <span id="t1-flash-val" class="value"></span></span>
         <input type="range" id="t1-flash" min="1" max="20" step="1" value="10"></label>
-      <label><span>Gecko ramp <span id="t1-ramp-val" class="value">0.75 s</span></span>
+      <label><span>Gecko ramp <span id="t1-ramp-val" class="value"></span></span>
         <input type="range" id="t1-ramp" min="0" max="1" step="0.05" value="0.75"></label>
-      <label><span>Walk speed <span id="t1-speed-val" class="value">1.5 m/s</span></span>
+      <label><span>Walk speed <span id="t1-speed-val" class="value"></span></span>
         <input type="range" id="t1-speed" min="0.2" max="5" step="0.1" value="1.5"></label>
-      <label><span>Trial duration <span id="t1-duration-val" class="value">20 min</span></span>
+      <label><span>Trial duration <span id="t1-duration-val" class="value"></span></span>
         <input type="range" id="t1-duration" min="1" max="60" step="1" value="20"></label>
-      <label><span>Audio volume <span id="t1-vol-val" class="value">0.6</span></span>
-        <input type="range" id="t1-vol" min="0" max="1" step="0.05" value="0.6"></label>
-      <div class="section-sep">
-        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Per-eye layers (Trial 1)</div>
-        <label style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="t1-mask-left" checked> Mondrian – LEFT eye</label>
-        <label style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="t1-mask-right"> Mondrian – RIGHT eye</label>
-        <label style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="t1-gecko-left"> Gecko – LEFT eye</label>
-        <label style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="t1-gecko-right" checked> Gecko – RIGHT eye</label>
-      </div>
+      <div class="sep">Per-eye layers (Trial 1)</div>
+      <label class="check"><input type="checkbox" id="t1-mask-left" checked> Mondrian – LEFT eye</label>
+      <label class="check"><input type="checkbox" id="t1-mask-right"> Mondrian – RIGHT eye</label>
+      <label class="check"><input type="checkbox" id="t1-gecko-left"> Gecko – LEFT eye</label>
+      <label class="check"><input type="checkbox" id="t1-gecko-right" checked> Gecko – RIGHT eye</label>
     </div>
-    <div class="tab-panel" id="panel-2">
-      <label><span>Map file</span><input type="text" id="t2-map" value="./map2.glb"></label>
-      <label><span>Audio file</span><input type="text" id="t2-audio" value="./audio.mp3"></label>
-      <div class="section-sep">
-        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn (playerRig position)</div>
-        <div class="coord-row">
-          <label><span>X</span><input type="text" id="t2-spawn-x" value="-6"></label>
-          <label><span>Y (eye height)</span><input type="text" id="t2-spawn-y" value="1.6"></label>
-          <label><span>Z</span><input type="text" id="t2-spawn-z" value="-31.15"></label>
-        </div>
-        <div class="coord-row" style="margin-top:6px;">
-          <label><span>Rotation Y (°)</span><input type="text" id="t2-spawn-rot" value="0"></label>
-          <label><span>Forward nudge (m)</span><input type="text" id="t2-spawn-fwd" value="0"></label>
-        </div>
+
+    <div class="tab-panel" id="panel-1">
+      <label>Map file<input type="text" id="t2-map" value="./map2.glb"></label>
+      <div class="sep">Spawn (playerRig position)</div>
+      <div class="coord-row">
+        <label>X<input type="text" id="t2-spawn-x" value="0"></label>
+        <label>Y (eye height)<input type="text" id="t2-spawn-y" value="1.6"></label>
+        <label>Z<input type="text" id="t2-spawn-z" value="-1.37"></label>
       </div>
-      <label><span>Stimulus scale <span id="t2-scale-val" class="value">1.75×</span></span>
+      <div class="coord-row">
+        <label>Rotation Y (°)<input type="text" id="t2-spawn-rot" value="0"></label>
+        <label>Forward nudge (m)<input type="text" id="t2-spawn-fwd" value="0"></label>
+      </div>
+      <label><span>Stimulus scale <span id="t2-scale-val" class="value"></span></span>
         <input type="range" id="t2-scale" min="0.5" max="2.5" step="0.05" value="1.75"></label>
-      <label><span>Flash rate <span id="t2-flash-val" class="value">10 Hz</span></span>
+      <label><span>Flash rate <span id="t2-flash-val" class="value"></span></span>
         <input type="range" id="t2-flash" min="1" max="20" step="1" value="10"></label>
-      <label><span>Walk speed <span id="t2-speed-val" class="value">1.5 m/s</span></span>
+      <label><span>Walk speed <span id="t2-speed-val" class="value"></span></span>
         <input type="range" id="t2-speed" min="0.2" max="5" step="0.1" value="1.5"></label>
-      <label><span>Trial duration <span id="t2-duration-val" class="value">20 min</span></span>
+      <label><span>Trial duration <span id="t2-duration-val" class="value"></span></span>
         <input type="range" id="t2-duration" min="1" max="60" step="1" value="20"></label>
-      <label><span>Audio volume <span id="t2-vol-val" class="value">0.6</span></span>
-        <input type="range" id="t2-vol" min="0" max="1" step="0.05" value="0.6"></label>
-      <div class="section-sep">
-        <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Per-eye layers (Trial 2)</div>
-        <label style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="t2-mask-left" checked> Mondrian – LEFT eye</label>
-        <label style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="t2-mask-right"> Mondrian – RIGHT eye</label>
-      </div>
-    </div>
-    <div class="row" style="border-top:1px solid #333;padding-top:8px;">
-      <button id="finish-btn">Finish settings</button>
+      <div class="sep">Per-eye layers (Trial 2)</div>
+      <label class="check"><input type="checkbox" id="t2-mask-left" checked> Mondrian – LEFT eye</label>
+      <label class="check"><input type="checkbox" id="t2-mask-right"> Mondrian – RIGHT eye</label>
     </div>
   </div>
 </div>
 
-<button id="start-btn-floating" disabled>Start trial</button>
-<button id="reveal-btn">Reveal answers</button>
-<div id="trial-ui"></div>
+<div id="answers-panel">
+  <h2>📋 Recorded Answers</h2>
+  <pre id="answers-text"></pre>
+  <button id="download-answers-btn">⬇ Download answers.txt</button>
+  <button id="close-answers-btn">Close</button>
+</div>
 
 <script>
-(function () {
-  function show(msg) { var h = document.getElementById('hud'); if (h) h.textContent = 'ERROR: ' + msg; }
-  window.addEventListener('error', function (e) {
-    show((e.message || 'script error') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : ''));
-  });
-  window.addEventListener('unhandledrejection', function (e) { show(String((e.reason && e.reason.message) || e.reason)); });
-  setTimeout(function () { var h = document.getElementById('hud'); if (h && /initializing/.test(h.textContent)) h.textContent = 'Still initializing after 6s: three.js may have failed to load.'; }, 6000);
-})();
+  function showError(msg) { document.getElementById('hud').textContent = 'ERROR: ' + msg; }
+  window.addEventListener('error', e => showError(e.message || 'script error'));
+  window.addEventListener('unhandledrejection', e => showError(String((e.reason && e.reason.message) || e.reason)));
 </script>
 
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
+// ---------------- Constants ----------------
+const XR_QUALITY = 1.0;   // 1.0 = headset native resolution. Try 0.8 if it stutters.
 const LAYER_WORLD = 0, LAYER_GECKO = 1, LAYER_MASK = 2;
-const WALL_DISTANCE = 2.7;
-const CURTAIN_YAW = -0.05, CURTAIN_PITCH = -0.08;
-const MOVE_DEADZONE = 0.15;
-const BASE_GECKO_WIDTH = 0.18, BASE_GECKO_HEIGHT = 0.11;
-const BASE_MASK_SCALE = 1.8;
-const RECTS_PER_UPDATE_MIN = 100, RECTS_PER_UPDATE_MAX = 150;
-const GECKO_TINT = new THREE.Color(0xe8e2d8);
-const GECKO_ON_SECONDS = 2.0, GECKO_OFF_SECONDS = 2.0;
-const QUESTION_SECONDS = 20, GAP_SECONDS = 15;
+const WALL_DISTANCE = 2.7, CURTAIN_YAW = -0.05, CURTAIN_PITCH = -0.08;
+const MOVE_DEADZONE = 0.15, TURN_SPEED = 1.8;
+const BASE_GECKO_WIDTH = 0.18, BASE_GECKO_HEIGHT = 0.11, BASE_MASK_SCALE = 1.8;
+const RECTS_MIN = 100, RECTS_MAX = 150;
+const GECKO_ON_MS = 2000, GECKO_OFF_MS = 2000;
+const QUESTION_MS = 20000, GAP_MS = 15000;
+const Q1_OPTIONS = ['Yes', 'No'];
+const Q2_OPTIONS = ['A dog', 'A Gecko', 'A tree', 'Others'];
+const LIBS = 'https://unpkg.com/three@0.160.0/examples/jsm/libs/';
 
-function makeTrialConfig(isTrial2) {
+// ---------------- State ----------------
+function makeTrialConfig(mapFile, targetFile) {
   return {
-    mapFile: isTrial2 ? './map2.glb' : './map.glb',
-    targetFile: isTrial2 ? '' : './gecko.png',
-    audioFile: './audio.mp3',
-    usesOverlayTarget: !isTrial2,
-    spawn: { x: -6, y: 1.6, z: -31.15, rotY: 0, forward: 0 },
-    scale: 1.75, opacity: 0.90, blur: 1, cutoff: 255,
+    mapFile, targetFile,
+    spawn: { x: 0, y: 1.6, z: -1.37, rotY: 0, forward: 0 },
+    scale: 1.75, opacity: 0.9, blur: 1, cutoff: 255,
     flashHz: 10, ramp: 0.75, speed: 1.5, durationMin: 20,
-    audioVolume: 0.6,
-    maskOnLeft: true, maskOnRight: false,
-    geckoOnLeft: false, geckoOnRight: true
+    maskOnLeft: true, maskOnRight: false, geckoOnLeft: false, geckoOnRight: true
   };
 }
-const trialConfigs = [makeTrialConfig(false), makeTrialConfig(true)];
+const trials = [makeTrialConfig('./map.glb', './gecko.png'), makeTrialConfig('./map2.glb', '')];
 
-let scene, camera, playerRig, renderer, vrButton, hud;
-let geckoGroup, maskGroup, geckoMesh, geckoMaterial;
-let maskPool = [], maskGeometry;
-let mapRoot = null;
-let flashAccumulator = 0, lastFrameTime = 0, lastLayerSignature = '';
-let geckoSourceCanvas = null, geckoRawCanvas = null, geckoUsesFallback = false;
-let geckoVisible = false, geckoTimer = 0;
-
-let settingsLocked = false;
-let inVR = false;
-let finishPressed = false;
-let trialState = 'idle';
-let trialElapsed = 0, questionTimer = 0, questionSelected = -1;
-let gapTimer = 0;
-let currentTrialIndex = 0;
-
-let currentOpacity = 0.90;
-let currentGeckoW = BASE_GECKO_WIDTH * 1.75;
-let currentGeckoH = BASE_GECKO_HEIGHT * 1.75;
-let geckoBlurPx = 1, geckoThreshold = 255, flashHz = 10, geckoRampSeconds = 0.75;
-let walkSpeed = 1.5, trialDurationMs = 20 * 60 * 1000;
-let maskOnLeft = true, maskOnRight = false, geckoOnLeft = false, geckoOnRight = true;
-
+let trialIndex = 0;
+let cfg = trials[0];
+let trialState = 'idle';        // idle | running | q1 | q2 | gap | done
+let participantView = false;
+let entering = false;
+let stateTimer = 0, trialElapsed = 0, selected = -1;
+let geckoPhaseOn = true, geckoTimer = 0, flashTimer = 0, lastTime = 0;
+const answers = [{ q1: null, q2: null }, { q1: null, q2: null }];
 const keys = {};
-let audioListener = null;
-let audioSound = null;
-let audioReady = false;
+const assetStatus = { map1: 'loading…', map2: 'loading…', gecko: 'loading…', audio: 'loading…' };
+let statusMessage = '';
 
-// 3D question panel
-let questionPanel = null;
-let qpCanvas = null, qpCtx = null, qpTexture = null;
-let qpOptions = [];
-let qpSelected = -1;
-let qpTitle = '';
-let qpQuestion = '';
-let qpTimerText = '';
-let qpVisible = false;
-let qpMode = 'question';
+const $ = id => document.getElementById(id);
+const bgm = $('bgm');
 
-const prevButtons = { left: {}, right: {} };
+// ---------------- Status ----------------
+function updateHud() {
+  $('hud').textContent = 'Status: ' + statusMessage +
+    '\nMap 1: ' + assetStatus.map1 + '\nMap 2: ' + assetStatus.map2 +
+    '\nGecko: ' + assetStatus.gecko + '\nAudio: ' + assetStatus.audio;
+}
+function setStatus(msg) { statusMessage = msg; updateHud(); console.log('[CFS] ' + msg); }
 
-const recordedAnswers = {
-  trial1: { q1: null, q2: null },
-  trial2: { q1: null, q2: null }
-};
+// ---------------- Scene ----------------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x222222);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.0));
+const sun = new THREE.DirectionalLight(0xffffff, 1.1); sun.position.set(5, 10, 7); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff, 0.5); fill.position.set(-5, 8, -7); scene.add(fill);
+scene.add(new THREE.AmbientLight(0xffffff, 0.35));
 
-function init() {
-  scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x222222);
+const playerRig = new THREE.Group();
+scene.add(playerRig);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 500);
+playerRig.add(camera);
 
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.0));
-  const dir = new THREE.DirectionalLight(0xffffff, 1.1);
-  dir.position.set(5, 10, 7);
-  scene.add(dir);
-  const dir2 = new THREE.DirectionalLight(0xffffff, 0.5);
-  dir2.position.set(-5, 8, -7);
-  scene.add(dir2);
-  scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+renderer.xr.setFoveation(0);    // no blurry periphery
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 
-  playerRig = new THREE.Group();
-  scene.add(playerRig);
+// ---------------- Stimuli (head-locked) ----------------
+const curtainPos = new THREE.Vector3(Math.sin(CURTAIN_YAW) * WALL_DISTANCE,
+  CURTAIN_PITCH * WALL_DISTANCE, -Math.cos(CURTAIN_YAW) * WALL_DISTANCE);
 
-  camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 500);
-  camera.layers.enable(LAYER_WORLD);
-  playerRig.add(camera);
+const geckoMaterial = new THREE.MeshBasicMaterial({
+  transparent: true, color: 0xe8e2d8, depthWrite: false, depthTest: false, side: THREE.DoubleSide
+});
+const geckoMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), geckoMaterial);
+geckoMesh.position.copy(curtainPos);
+geckoMesh.rotation.y = CURTAIN_YAW;
+geckoMesh.layers.set(LAYER_GECKO);
+geckoMesh.renderOrder = 10;
+geckoMesh.frustumCulled = false;
+camera.add(geckoMesh);
 
-  // Audio listener on the rig (parent of camera) — works in VR
-  audioListener = new THREE.AudioListener();
-  playerRig.add(audioListener);
+// One instanced mesh = 1 draw call instead of up to 150
+const mask = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
+  new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, depthTest: false, depthWrite: false, toneMapped: false }),
+  RECTS_MAX);
+mask.position.copy(curtainPos);
+mask.rotation.y = CURTAIN_YAW;
+mask.layers.set(LAYER_MASK);
+mask.renderOrder = 10;
+mask.frustumCulled = false;
+camera.add(mask);
 
-  applySpawnToRig(trialConfigs[0].spawn);
+const MONDRIAN = [
+  [0xffffff, 0.40], [0x000000, 0.22], [0xff0000, 0.12],
+  [0x0000ff, 0.10], [0xffff00, 0.09], [0x00ff00, 0.07]
+].map(([hex, weight]) => ({ color: new THREE.Color(hex), weight }));
 
-  geckoGroup = new THREE.Group();
-  geckoGroup.position.set(
-    Math.sin(CURTAIN_YAW) * WALL_DISTANCE,
-    CURTAIN_PITCH * WALL_DISTANCE,
-    -Math.cos(CURTAIN_YAW) * WALL_DISTANCE
-  );
-  geckoGroup.rotation.set(0, CURTAIN_YAW, 0);
-  camera.add(geckoGroup);
-
-  maskGroup = new THREE.Group();
-  maskGroup.position.copy(geckoGroup.position);
-  maskGroup.quaternion.copy(geckoGroup.quaternion);
-  camera.add(maskGroup);
-
-  geckoMaterial = new THREE.MeshBasicMaterial({
-    transparent: true, opacity: currentOpacity, color: GECKO_TINT.clone(),
-    depthWrite: false, depthTest: true, toneMapped: true, side: THREE.DoubleSide
-  });
-  geckoMesh = new THREE.Mesh(new THREE.PlaneGeometry(currentGeckoW, currentGeckoH), geckoMaterial);
-  geckoMesh.position.z = 0.001;
-  geckoMesh.layers.set(LAYER_GECKO);
-  geckoMesh.renderOrder = 10;
-  geckoMesh.frustumCulled = false;
-  geckoGroup.add(geckoMesh);
-
-  maskGeometry = new THREE.PlaneGeometry(1, 1);
-  buildMaskPool();
-  refreshMondrian();
-
-  buildQuestionPanel();
-
-  // ---- HIGH QUALITY RENDERER ----
-  renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    powerPreference: 'high-performance'
-  });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.setSize(innerWidth, innerHeight);
-  renderer.xr.enabled = true;
-  renderer.xr.setFramebufferScaleFactor(2.5);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
-  document.body.appendChild(renderer.domElement);
-
-  loadMap(trialConfigs[0].mapFile, () => {});
-  loadTargetForTrial(trialConfigs[0], () => {});
-  loadAudio(trialConfigs[0].audioFile);
-
-  vrButton = document.getElementById('vr-button');
-  hud = document.getElementById('hud');
-  vrButton.addEventListener('click', onEnterVR);
-
-  if ('xr' in navigator) {
-    navigator.xr.isSessionSupported('immersive-vr').then((ok) => {
-      if (ok) setHud('WebXR available ✓ — click ENTER VR.');
-      else { vrButton.textContent = 'VR not available'; vrButton.disabled = true; }
-    }).catch(() => { vrButton.textContent = 'VR not available'; vrButton.disabled = true; });
-  } else { vrButton.textContent = 'VR not available'; vrButton.disabled = true; }
-
-  renderer.xr.addEventListener('sessionstart', onXRSessionStart);
-  renderer.xr.addEventListener('sessionend', onXRSessionEnd);
-  renderer.setAnimationLoop(render);
-
-  addEventListener('resize', onResize);
-  addEventListener('keydown', onKeyDown);
-  addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
-
-  setupTabs();
-  setupControls();
-
-  document.getElementById('finish-btn').addEventListener('click', onFinishSettings);
-  document.getElementById('start-btn-floating').addEventListener('click', onStartTrial);
-  document.getElementById('reveal-btn').addEventListener('click', onRevealAnswers);
-
-  updateCoordsDisplay();
+function pickColor() {
+  let r = Math.random();
+  for (const e of MONDRIAN) { r -= e.weight; if (r <= 0) return e.color; }
+  return MONDRIAN[0].color;
 }
 
-// ---------------------------------------------------------------
-// AUDIO — THREE.Audio for VR
-// ---------------------------------------------------------------
-function loadAudio(url) {
-  if (!url || !audioListener) return;
-  if (audioSound) {
-    try { audioSound.stop(); } catch (_) {}
-  }
-  audioReady = false;
-  const loader = new THREE.AudioLoader();
-  loader.load(url, (buffer) => {
-    audioSound = new THREE.Audio(audioListener);
-    audioSound.setBuffer(buffer);
-    audioSound.setLoop(true);
-    audioSound.setVolume(trialConfigs[currentTrialIndex].audioVolume);
-    audioReady = true;
-    console.log('[CFS] Audio loaded:', url);
-    setHud('Audio loaded ✓');
-  }, undefined, (err) => {
-    console.warn('[CFS] Audio failed:', url, err);
-    setHud('⚠ Audio failed: ' + url);
-  });
-}
-
-function startBGM() {
-  if (!audioSound || !audioReady) return;
-  if (audioListener.context.state === 'suspended') {
-    audioListener.context.resume().catch(()=>{});
-  }
-  if (!audioSound.isPlaying) {
-    audioSound.play();
-  }
-}
-
-function stopBGM() {
-  if (!audioSound) return;
-  try { audioSound.stop(); } catch (_) {}
-}
-
-// ---------------------------------------------------------------
-// Question panel
-// ---------------------------------------------------------------
-function buildQuestionPanel() {
-  qpCanvas = document.createElement('canvas');
-  qpCanvas.width = 1024;
-  qpCanvas.height = 1024;
-  qpCtx = qpCanvas.getContext('2d');
-
-  qpTexture = new THREE.CanvasTexture(qpCanvas);
-  qpTexture.colorSpace = THREE.SRGBColorSpace;
-  qpTexture.minFilter = THREE.LinearFilter;
-  qpTexture.anisotropy = 8;
-
-  const material = new THREE.MeshBasicMaterial({
-    map: qpTexture,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    side: THREE.DoubleSide
-  });
-  questionPanel = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), material);
-  questionPanel.renderOrder = 999;
-  questionPanel.visible = false;
-  questionPanel.layers.set(LAYER_WORLD);
-  playerRig.add(questionPanel);
-
-  drawQuestionPanel();
-}
-
-function drawQuestionPanel() {
-  if (!qpCtx) return;
-  const ctx = qpCtx;
-  const W = qpCanvas.width, H = qpCanvas.height;
-  ctx.clearRect(0, 0, W, H);
-
-  ctx.fillStyle = 'rgba(0,0,0,0.92)';
-  ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#4a9eff';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(3, 3, W - 6, H - 6);
-
-  ctx.fillStyle = '#9cf';
-  ctx.font = 'bold 54px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(qpTitle || '', W / 2, 100);
-
-  ctx.fillStyle = '#fff';
-  ctx.font = '40px sans-serif';
-  ctx.fillText(qpQuestion || '', W / 2, 190);
-
-  ctx.font = '38px sans-serif';
-  let y = 300;
-  qpOptions.forEach((label, idx) => {
-    const selected = idx === qpSelected;
-    ctx.fillStyle = selected ? '#0078d4' : '#1a1a1a';
-    ctx.fillRect(80, y - 50, W - 160, 80);
-    ctx.strokeStyle = selected ? '#4a9eff' : '#555';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(80, y - 50, W - 160, 80);
-    ctx.fillStyle = '#fff';
-    ctx.textAlign = 'left';
-    ctx.fillText((selected ? '▶ ' : '   ') + label, 110, y + 6);
-    y += 110;
-  });
-
-  if (qpTimerText) {
-    ctx.fillStyle = '#9cf';
-    ctx.font = 'bold 44px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(qpTimerText, W / 2, H - 60);
-  }
-
-  if (qpMode === 'question') {
-    ctx.fillStyle = '#888';
-    ctx.font = '26px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Left stick ↑↓ select · Trigger / A confirm', W / 2, H - 20);
-  }
-
-  qpTexture.needsUpdate = true;
-}
-
-function showQuestionPanel(title, question, options) {
-  qpMode = 'question';
-  qpTitle = title;
-  qpQuestion = question;
-  qpOptions = options;
-  qpSelected = -1;
-  qpTimerText = 'Time: ' + QUESTION_SECONDS + ' s';
-  qpVisible = true;
-  questionPanel.visible = true;
-  setWorldVisible(false);
-  positionPanelInFront();
-  drawQuestionPanel();
-}
-
-function positionPanelInFront() {
-  if (!questionPanel) return;
-  const eyeY = trialConfigs[currentTrialIndex].spawn.y;
-  questionPanel.position.set(0, eyeY - 0.1, -1.6);
-  questionPanel.rotation.set(0, 0, 0);
-}
-
-function hideQuestionPanel() {
-  qpVisible = false;
-  if (questionPanel) questionPanel.visible = false;
-}
-
-function showGapPanel() {
-  qpMode = 'gap';
-  qpTitle = 'Moving on to trial 2';
-  qpQuestion = '';
-  qpOptions = [];
-  qpSelected = -1;
-  qpTimerText = 'Time: ' + GAP_SECONDS + ' s';
-  qpVisible = true;
-  questionPanel.visible = true;
-  setWorldVisible(false);
-  positionPanelInFront();
-  drawQuestionPanel();
-}
-
-function showResultsPanel() {
-  qpMode = 'results';
-  const t1 = recordedAnswers.trial1;
-  const t2 = recordedAnswers.trial2;
-  qpTitle = 'Trial Results';
-  qpQuestion = '';
-  qpOptions = [
-    'Trial 1 – Q1: ' + (t1.q1 === null ? '—' : (t1.q1 === 0 ? 'Yes' : 'No')),
-    'Trial 1 – Q2: ' + (t1.q2 === null ? '—' : ['A dog', 'A Gecko', 'A tree', 'Others'][t1.q2]),
-    'Trial 2 – Q1: ' + (t2.q1 === null ? '—' : (t2.q1 === 0 ? 'Yes' : 'No')),
-    'Trial 2 – Q2: ' + (t2.q2 === null ? '—' : ['A dog', 'A Gecko', 'A tree', 'Others'][t2.q2])
-  ];
-  qpSelected = -1;
-  qpTimerText = '';
-  qpVisible = true;
-  questionPanel.visible = true;
-  positionPanelInFront();
-  drawQuestionPanel();
-  console.log('[CFS] RESULTS', JSON.stringify(recordedAnswers, null, 2));
-}
-
-function setWorldVisible(visible) {
-  if (mapRoot) mapRoot.visible = visible;
-  if (geckoGroup) geckoGroup.visible = visible;
-  if (maskGroup) maskGroup.visible = visible;
-  if (geckoMesh) geckoMesh.visible = visible && trialConfigs[currentTrialIndex].usesOverlayTarget;
-}
-
-// ---------------------------------------------------------------
-// Rig
-// ---------------------------------------------------------------
-function applySpawnToRig(spawn) {
-  playerRig.position.set(spawn.x, 0, spawn.z);
-  playerRig.rotation.set(0, spawn.rotY, 0);
-  camera.position.set(0, spawn.y, 0);
-  camera.rotation.set(0, 0, 0);
-  if (spawn.forward) {
-    const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(0, spawn.rotY, 0));
-    playerRig.position.addScaledVector(fwd, spawn.forward);
-  }
-  updateCoordsDisplay();
-}
-
-function updateCoordsDisplay() {
-  const xEl = document.getElementById('cd-x');
-  const yEl = document.getElementById('cd-y');
-  const zEl = document.getElementById('cd-z');
-  const yawEl = document.getElementById('cd-yaw');
-  if (!xEl || !playerRig) return;
-  xEl.textContent = playerRig.position.x.toFixed(2);
-  yEl.textContent = (playerRig.position.y + camera.position.y).toFixed(2);
-  zEl.textContent = playerRig.position.z.toFixed(2);
-  const deg = ((playerRig.rotation.y * 180 / Math.PI) % 360 + 360) % 360;
-  yawEl.textContent = deg.toFixed(0) + '°';
-}
-
-function onKeyDown(e) {
-  const k = e.key.toLowerCase();
-  keys[k] = true;
-  const step = 0.25;
-  const yaw = playerRig.rotation.y;
-  const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-  const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-  let nudged = false;
-  if (k === 'i') { playerRig.position.addScaledVector(fwd, step); nudged = true; }
-  if (k === 'k') { playerRig.position.addScaledVector(fwd, -step); nudged = true; }
-  if (k === 'j') { playerRig.position.addScaledVector(right, -step); nudged = true; }
-  if (k === 'l') { playerRig.position.addScaledVector(right, step); nudged = true; }
-  if (k === 'u') { playerRig.position.y += step; nudged = true; }
-  if (k === 'o') { playerRig.position.y -= step; nudged = true; }
-  if (nudged) updateCoordsDisplay();
-}
-
-function setupTabs() {
-  const tabs = document.querySelectorAll('.tab-btn');
-  const panels = document.querySelectorAll('.tab-panel');
-  tabs.forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (settingsLocked) return;
-      tabs.forEach(b => b.classList.remove('active'));
-      panels.forEach(p => p.classList.remove('active'));
-      btn.classList.add('active');
-      document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
-      const idx = parseInt(btn.dataset.tab, 10) - 1;
-      currentTrialIndex = idx;
-      applySpawnToRig(trialConfigs[idx].spawn);
+const dummy = new THREE.Object3D();
+function refreshMondrian() {
+  const hw = BASE_GECKO_WIDTH * cfg.scale * BASE_MASK_SCALE / 2;
+  const hh = BASE_GECKO_HEIGHT * cfg.scale * BASE_MASK_SCALE / 2;
+  const count = RECTS_MIN + Math.floor(Math.random() * (RECTS_MAX - RECTS_MIN + 1));
+  const rects = [{ x0: -hw, y0: -hh, x1: hw, y1: hh }];
+  while (rects.length < count) {
+    let best = 0, bestArea = -1;
+    rects.forEach((r, i) => {
+      const a = (r.x1 - r.x0) * (r.y1 - r.y0);
+      if (a > bestArea) { bestArea = a; best = i; }
     });
-  });
-}
-
-function bindRange(id, setter, fmt) {
-  const el = document.getElementById(id);
-  const valEl = document.getElementById(id + '-val');
-  const apply = () => {
-    const v = parseFloat(el.value);
-    setter(v);
-    if (valEl) valEl.textContent = fmt(v);
-  };
-  el.addEventListener('input', apply);
-  apply();
-}
-function bindCheckbox(id, setter) {
-  const el = document.getElementById(id);
-  el.addEventListener('change', () => setter(el.checked));
-}
-function bindSpawn(prefix, cfg) {
-  const xEl = document.getElementById(prefix + '-spawn-x');
-  const yEl = document.getElementById(prefix + '-spawn-y');
-  const zEl = document.getElementById(prefix + '-spawn-z');
-  const rEl = document.getElementById(prefix + '-spawn-rot');
-  const fEl = document.getElementById(prefix + '-spawn-fwd');
-  const apply = () => {
-    cfg.spawn.x = parseFloat(xEl.value) || 0;
-    cfg.spawn.y = parseFloat(yEl.value) || 1.6;
-    cfg.spawn.z = parseFloat(zEl.value) || 0;
-    cfg.spawn.rotY = (parseFloat(rEl.value) || 0) * Math.PI / 180;
-    cfg.spawn.forward = parseFloat(fEl.value) || 0;
-    applySpawnToRig(cfg.spawn);
-  };
-  xEl.addEventListener('input', apply);
-  yEl.addEventListener('input', apply);
-  zEl.addEventListener('input', apply);
-  rEl.addEventListener('input', apply);
-  fEl.addEventListener('input', apply);
-  apply();
-}
-
-function setupControls() {
-  const t1 = trialConfigs[0], t2 = trialConfigs[1];
-  document.getElementById('t1-map').addEventListener('input', e => t1.mapFile = e.target.value);
-  document.getElementById('t1-target').addEventListener('input', e => t1.targetFile = e.target.value);
-  document.getElementById('t1-audio').addEventListener('input', e => t1.audioFile = e.target.value);
-  document.getElementById('t2-map').addEventListener('input', e => t2.mapFile = e.target.value);
-  document.getElementById('t2-audio').addEventListener('input', e => t2.audioFile = e.target.value);
-  bindSpawn('t1', t1);
-  bindSpawn('t2', t2);
-
-  const px = v => v.toFixed(1).replace(/\.0$/, '') + ' px';
-  const hz = v => v.toFixed(0) + ' Hz';
-  const s  = v => v.toFixed(2).replace(/0$/, '') + ' s';
-  const ms = v => v.toFixed(1) + ' m/s';
-  const mn = v => v.toFixed(0) + ' min';
-  const sc = v => v.toFixed(2) + '×';
-  const op = v => v.toFixed(2);
-  const ct = v => v.toFixed(0);
-  const vl = v => v.toFixed(2);
-
-  bindRange('t1-scale',    v => t1.scale = v, sc);
-  bindRange('t1-opacity',  v => t1.opacity = v, op);
-  bindRange('t1-blur',     v => t1.blur = v, px);
-  bindRange('t1-cutoff',   v => t1.cutoff = v, ct);
-  bindRange('t1-flash',    v => t1.flashHz = v, hz);
-  bindRange('t1-ramp',     v => t1.ramp = v, s);
-  bindRange('t1-speed',    v => t1.speed = v, ms);
-  bindRange('t1-duration', v => t1.durationMin = v, mn);
-  bindRange('t1-vol',      v => { t1.audioVolume = v; if (audioSound) audioSound.setVolume(v); }, vl);
-  bindCheckbox('t1-mask-left',   v => t1.maskOnLeft = v);
-  bindCheckbox('t1-mask-right',  v => t1.maskOnRight = v);
-  bindCheckbox('t1-gecko-left',  v => t1.geckoOnLeft = v);
-  bindCheckbox('t1-gecko-right', v => t1.geckoOnRight = v);
-
-  bindRange('t2-scale',    v => t2.scale = v, sc);
-  bindRange('t2-flash',    v => t2.flashHz = v, hz);
-  bindRange('t2-speed',    v => t2.speed = v, ms);
-  bindRange('t2-duration', v => t2.durationMin = v, mn);
-  bindRange('t2-vol',      v => { t2.audioVolume = v; if (audioSound) audioSound.setVolume(v); }, vl);
-  bindCheckbox('t2-mask-left',   v => t2.maskOnLeft = v);
-  bindCheckbox('t2-mask-right',  v => t2.maskOnRight = v);
-
-  document.getElementById('controls-toggle').addEventListener('click', () => {
-    const c = document.getElementById('controls');
-    c.classList.toggle('collapsed');
-    document.getElementById('controls-toggle').textContent =
-      c.classList.contains('collapsed') ? '+' : '–';
-  });
-  addEventListener('keydown', e => {
-    if (e.key === 'c' || e.key === 'C') {
-      const c = document.getElementById('controls');
-      c.classList.toggle('collapsed');
-      document.getElementById('controls-toggle').textContent =
-        c.classList.contains('collapsed') ? '+' : '–';
-    }
-  });
-}
-
-function onFinishSettings() {
-  if (settingsLocked) return;
-  settingsLocked = true;
-  finishPressed = true;
-  document.getElementById('controls').classList.add('hidden');
-  if (inVR) {
-    const sb = document.getElementById('start-btn-floating');
-    sb.style.display = 'inline-block';
-    sb.disabled = false;
-  }
-  setHud('Settings locked. Enter VR to start.');
-}
-
-function onStartTrial() {
-  if (!settingsLocked || trialState !== 'idle') return;
-  // Resume audio context (user gesture)
-  if (audioListener && audioListener.context.state === 'suspended') {
-    audioListener.context.resume().catch(()=>{});
-  }
-  startBGM();
-  currentTrialIndex = 0;
-  applyTrialConfig(trialConfigs[0], () => {
-    trialState = 'running';
-    trialElapsed = 0;
-    geckoTimer = 0;
-    geckoVisible = true;
-    document.getElementById('start-btn-floating').style.display = 'none';
-    setWorldVisible(true);
-    setHud('Trial 1 started.');
-  });
-}
-
-function applyTrialConfig(cfg, onReady) {
-  currentOpacity = cfg.opacity;
-  currentGeckoW = BASE_GECKO_WIDTH * cfg.scale;
-  currentGeckoH = BASE_GECKO_HEIGHT * cfg.scale;
-  geckoBlurPx = cfg.blur;
-  geckoThreshold = cfg.cutoff;
-  flashHz = cfg.flashHz;
-  geckoRampSeconds = cfg.ramp;
-  walkSpeed = cfg.speed;
-  trialDurationMs = cfg.durationMin * 60 * 1000;
-  maskOnLeft = cfg.maskOnLeft;
-  maskOnRight = cfg.maskOnRight;
-  geckoOnLeft = cfg.geckoOnLeft;
-  geckoOnRight = cfg.geckoOnRight;
-  lastLayerSignature = '';
-  applySpawnToRig(cfg.spawn);
-  if (audioSound) audioSound.setVolume(cfg.audioVolume);
-  if (geckoMesh) {
-    geckoMesh.geometry.dispose();
-    geckoMesh.geometry = new THREE.PlaneGeometry(currentGeckoW, currentGeckoH);
-  }
-  refreshMondrian();
-  loadMap(cfg.mapFile, () => { loadTargetForTrial(cfg, onReady); });
-}
-
-// ---------------------------------------------------------------
-// Map loading
-// ---------------------------------------------------------------
-function loadMap(url, onReady) {
-  if (!url) { makeFallbackRoom(); onReady(); return; }
-  const bustUrl = url + (url.includes('?') ? '&' : '?') + 't=' + Date.now();
-  const loader = new GLTFLoader();
-  loader.load(bustUrl, (gltf) => {
-    if (mapRoot) { scene.remove(mapRoot); disposeObject(mapRoot); }
-    mapRoot = gltf.scene;
-    mapRoot.traverse(o => {
-      if (o.isMesh) {
-        o.layers.set(LAYER_WORLD);
-        o.frustumCulled = false;
-        if (o.material) {
-          const mats = Array.isArray(o.material) ? o.material : [o.material];
-          mats.forEach(m => {
-            m.depthWrite = true;
-            m.side = THREE.DoubleSide;
-            if (m.map) {
-              m.map.colorSpace = THREE.SRGBColorSpace;
-              m.map.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 8;
-              m.map.minFilter = THREE.LinearMipmapLinearFilter;
-              m.map.magFilter = THREE.LinearFilter;
-              m.map.generateMipmaps = true;
-            }
-            m.needsUpdate = true;
-          });
-        }
-      }
-    });
-    scene.add(mapRoot);
-    setHud('Map loaded: ' + url);
-    console.log('[CFS] Map loaded:', url);
-    onReady();
-  }, undefined, (err) => {
-    console.warn('[CFS] Map failed:', url, err);
-    makeFallbackRoom();
-    onReady();
-  });
-}
-
-function makeFallbackRoom() {
-  if (mapRoot) { scene.remove(mapRoot); disposeObject(mapRoot); }
-  mapRoot = new THREE.Group();
-  const room = new THREE.Mesh(
-    new THREE.BoxGeometry(20, 6, 20),
-    new THREE.MeshBasicMaterial({ color: 0x334455, side: THREE.BackSide })
-  );
-  room.layers.set(LAYER_WORLD);
-  mapRoot.add(room);
-  scene.add(mapRoot);
-  setHud('⚠ Map missing — fallback room shown');
-}
-
-function disposeObject(obj) {
-  obj.traverse(o => {
-    if (o.geometry) o.geometry.dispose();
-    if (o.material) {
-      if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
-      else o.material.dispose();
-    }
-  });
-}
-
-function loadTargetForTrial(cfg, onReady) {
-  if (!cfg.usesOverlayTarget) {
-    geckoMesh.visible = false;
-    geckoMaterial.opacity = 0;
-    onReady();
-    return;
-  }
-  geckoMesh.visible = true;
-  loadGeckoTexture([cfg.targetFile, './gecko.png', './gecko.jpg'],
-    tex => { geckoMaterial.map = tex; geckoMaterial.needsUpdate = true; setHud('Gecko texture loaded ✓'); onReady(); },
-    () => { geckoMaterial.map = makeFallbackGeckoTexture(); geckoMaterial.needsUpdate = true; setHud('⚠ Gecko fallback used'); onReady(); }
-  );
-}
-
-function loadGeckoTexture(urls, onReady, onFail) {
-  let index = 0;
-  const tryNext = () => {
-    if (index >= urls.length) { onFail(); return; }
-    const url = urls[index++];
-    const img = new Image();
-    img.onload = () => onReady(makeBlurredTexture(img, geckoBlurPx));
-    img.onerror = () => { console.warn('[CFS] Gecko failed:', url); tryNext(); };
-    img.src = url;
-  };
-  tryNext();
-}
-
-function makeBlurredTexture(img, blurPx) {
-  const MAX_DIM = 1024;
-  let w = img.width || 512, h = img.height || 384;
-  const scale = Math.min(1, MAX_DIM / Math.max(w, h));
-  w = Math.max(1, Math.round(w * scale));
-  h = Math.max(1, Math.round(h * scale));
-  const canvas = document.createElement('canvas');
-  canvas.width = w; canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, w, h);
-  ctx.drawImage(img, 0, 0, w, h);
-  geckoRawCanvas = canvas;
-  geckoUsesFallback = false;
-  geckoSourceCanvas = makeCutoutCanvas(canvas, geckoThreshold);
-  return blurCanvasToTexture(geckoSourceCanvas, blurPx);
-}
-
-function makeCutoutCanvas(raw, threshold) {
-  const c = document.createElement('canvas');
-  c.width = raw.width; c.height = raw.height;
-  const ctx = c.getContext('2d');
-  ctx.drawImage(raw, 0, 0);
-  const imageData = ctx.getImageData(0, 0, c.width, c.height);
-  const data = imageData.data;
-  for (let i = 0; i < data.length; i += 4) {
-    const r = data[i], g = data[i+1], b = data[i+2];
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (lum > threshold) { data[i+3] = 0; }
-    else if (lum > threshold - 30) {
-      const alpha = Math.max(0, (lum - (threshold - 30)) / 30);
-      data[i+3] = Math.floor(255 * (1 - alpha));
+    const r = rects[best], w = r.x1 - r.x0, h = r.y1 - r.y0, t = 0.25 + Math.random() * 0.5;
+    if (w >= h) {
+      const xm = r.x0 + w * t;
+      rects[best] = { ...r, x1: xm };
+      rects.push({ ...r, x0: xm });
+    } else {
+      const ym = r.y0 + h * t;
+      rects[best] = { ...r, y1: ym };
+      rects.push({ ...r, y0: ym });
     }
   }
-  ctx.putImageData(imageData, 0, 0);
+  rects.forEach((r, i) => {
+    dummy.position.set((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, 0.001);
+    dummy.scale.set(r.x1 - r.x0, r.y1 - r.y0, 1);
+    dummy.updateMatrix();
+    mask.setMatrixAt(i, dummy.matrix);
+    mask.setColorAt(i, pickColor());
+  });
+  mask.count = rects.length;
+  mask.instanceMatrix.needsUpdate = true;
+  mask.instanceColor.needsUpdate = true;
+}
+
+// ---------------- Gecko texture ----------------
+let geckoImage = null;
+
+function loadGeckoImage(url) {
+  assetStatus.gecko = 'loading…'; updateHud();
+  const img = new Image();
+  img.onload = () => { geckoImage = img; assetStatus.gecko = 'OK'; buildGeckoTexture(); updateHud(); };
+  img.onerror = () => {
+    geckoImage = null;
+    assetStatus.gecko = 'FAILED (' + url + ') – placeholder drawing in use';
+    buildGeckoTexture(); updateHud();
+  };
+  img.src = url;
+}
+
+function placeholderGecko() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 384;
+  const x = c.getContext('2d');
+  x.fillStyle = x.strokeStyle = '#b58a3c';
+  x.beginPath(); x.ellipse(256, 200, 130, 70, 0, 0, Math.PI * 2); x.fill();
+  x.beginPath(); x.ellipse(380, 180, 55, 45, 0, 0, Math.PI * 2); x.fill();
+  x.lineWidth = 30; x.lineCap = 'round';
+  x.beginPath(); x.moveTo(140, 210); x.quadraticCurveTo(60, 260, 90, 320); x.stroke();
   return c;
 }
 
-function blurCanvasToTexture(src, blurPx) {
-  const blurred = document.createElement('canvas');
-  blurred.width = src.width; blurred.height = src.height;
-  const bctx = blurred.getContext('2d');
-  bctx.clearRect(0, 0, blurred.width, blurred.height);
-  bctx.filter = blurPx > 0 ? 'blur(' + blurPx + 'px)' : 'none';
-  bctx.drawImage(src, 0, 0);
-  const tex = new THREE.CanvasTexture(blurred);
+function buildGeckoTexture() {
+  const src = geckoImage || placeholderGecko();
+  const k = Math.min(1, 1024 / Math.max(src.width, src.height));
+  const raw = document.createElement('canvas');
+  raw.width = Math.max(1, Math.round(src.width * k));
+  raw.height = Math.max(1, Math.round(src.height * k));
+  const rctx = raw.getContext('2d');
+  rctx.drawImage(src, 0, 0, raw.width, raw.height);
+
+  if (geckoImage) {
+    const t = trials[0].cutoff;
+    const data = rctx.getImageData(0, 0, raw.width, raw.height);
+    const d = data.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
+      if (lum > t) d[i+3] = 0;
+      else if (lum > t - 30) d[i+3] = Math.floor(d[i+3] * (1 - (lum - (t - 30)) / 30));
+    }
+    rctx.putImageData(data, 0, 0);
+  }
+
+  const out = document.createElement('canvas');
+  out.width = raw.width; out.height = raw.height;
+  const octx = out.getContext('2d');
+  if (trials[0].blur > 0) octx.filter = 'blur(' + trials[0].blur + 'px)';
+  octx.drawImage(raw, 0, 0);
+
+  const tex = new THREE.CanvasTexture(out);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 8;
-  return tex;
+  tex.anisotropy = MAX_ANISO;
+  if (geckoMaterial.map) geckoMaterial.map.dispose();
+  geckoMaterial.map = tex;
+  geckoMaterial.needsUpdate = true;
 }
 
-function makeFallbackGeckoTexture() {
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 384;
-  const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, c.width, c.height);
-  ctx.fillStyle = '#b58a3c';
-  ctx.beginPath(); ctx.ellipse(256, 200, 130, 70, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(380, 180, 55, 45, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#111';
-  ctx.beginPath(); ctx.arc(395, 168, 9, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(415, 168, 9, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#b58a3c';
-  ctx.lineWidth = 30; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(140, 210); ctx.quadraticCurveTo(60, 260, 90, 320); ctx.stroke();
-  geckoSourceCanvas = c;
-  geckoUsesFallback = true;
-  return blurCanvasToTexture(c, geckoBlurPx);
+// ---------------- Maps (each loaded once, then shown/hidden) ----------------
+const gltfLoader = new GLTFLoader()
+  .setDRACOLoader(new DRACOLoader().setDecoderPath(LIBS + 'draco/'))
+  .setKTX2Loader(new KTX2Loader().setTranscoderPath(LIBS + 'basis/').detectSupport(renderer))
+  .setMeshoptDecoder(MeshoptDecoder);
+
+const maps = new Map();   // url -> { state, root, note }
+
+const fallbackRoom = new THREE.Mesh(new THREE.BoxGeometry(20, 6, 20),
+  new THREE.MeshBasicMaterial({ color: 0x334455, side: THREE.BackSide }));
+fallbackRoom.visible = false;
+scene.add(fallbackRoom);
+
+function refreshMapStatus() {
+  trials.forEach((t, i) => {
+    const m = maps.get(t.mapFile);
+    assetStatus['map' + (i + 1)] = m ? m.note : 'not loaded';
+  });
+  updateHud();
 }
 
-const MONDRIAN_COLORS = [
-  { color: new THREE.Color(0xffffff), weight: 0.40 },
-  { color: new THREE.Color(0x000000), weight: 0.22 },
-  { color: new THREE.Color(0xff0000), weight: 0.12 },
-  { color: new THREE.Color(0x0000ff), weight: 0.10 },
-  { color: new THREE.Color(0xffff00), weight: 0.09 },
-  { color: new THREE.Color(0x00ff00), weight: 0.07 }
-];
+function loadMap(url) {
+  const existing = maps.get(url);
+  if (existing && existing.state !== 'failed') { refreshMapStatus(); return; }
+  const entry = { state: 'loading', root: null, note: 'loading…' };
+  maps.set(url, entry);
+  refreshMapStatus();
 
-function buildMaskPool() {
-  for (let i = 0; i < RECTS_PER_UPDATE_MAX; i++) {
-    const material = new THREE.MeshBasicMaterial({
-      color: 0xffffff, side: THREE.DoubleSide,
-      depthTest: false, depthWrite: false, toneMapped: false
+  gltfLoader.load(url, gltf => {
+    entry.root = gltf.scene;
+    entry.root.visible = false;
+    entry.root.traverse(o => {
+      if (!o.isMesh) return;
+      o.frustumCulled = false;
+      [].concat(o.material).forEach(m => {
+        m.side = THREE.DoubleSide;
+        if (m.map) m.map.anisotropy = MAX_ANISO;
+        m.needsUpdate = true;
+      });
     });
-    const mesh = new THREE.Mesh(maskGeometry, material);
-    mesh.layers.set(LAYER_MASK);
-    mesh.renderOrder = 10;
-    mesh.frustumCulled = false;
-    mesh.visible = false;
-    maskGroup.add(mesh);
-    maskPool.push(mesh);
+    scene.add(entry.root);
+    const box = new THREE.Box3().setFromObject(entry.root);
+    const size = box.getSize(new THREE.Vector3());
+    entry.state = 'ok';
+    entry.note = 'OK, size ' + size.x.toFixed(1) + ' × ' + size.y.toFixed(1) + ' × ' + size.z.toFixed(1) +
+      ' m, X ' + box.min.x.toFixed(1) + ' to ' + box.max.x.toFixed(1) +
+      ', Z ' + box.min.z.toFixed(1) + ' to ' + box.max.z.toFixed(1);
+    refreshMapStatus();
+    drawPanel();
+  }, ev => {
+    entry.note = 'loading… ' + (ev.loaded / 1048576).toFixed(1) + ' MB';
+    refreshMapStatus();
+  }, err => {
+    console.warn('[CFS] Map failed:', url, err);
+    entry.state = 'failed';
+    entry.note = 'FAILED (' + url + '): ' + (err.message || 'file not found or unreadable');
+    refreshMapStatus();
+    drawPanel();
+  });
+}
+
+function showMap(visible) {
+  const current = maps.get(cfg.mapFile);
+  maps.forEach(m => { if (m.root) m.root.visible = visible && m === current; });
+  fallbackRoom.visible = visible && !!current && current.state === 'failed';
+}
+
+// ---------------- Spawn and coordinates ----------------
+function applySpawn(spawn) {
+  playerRig.position.set(spawn.x, 0, spawn.z);
+  playerRig.rotation.set(0, spawn.rotY, 0);
+  if (!renderer.xr.isPresenting) {
+    camera.position.set(0, spawn.y, 0);
+    camera.rotation.set(0, 0, 0);
   }
-}
-
-function refreshMondrian() {
-  const halfW = (currentGeckoW * BASE_MASK_SCALE) / 2;
-  const halfH = (currentGeckoH * BASE_MASK_SCALE) / 2;
-  const target = RECTS_PER_UPDATE_MIN +
-    Math.floor(Math.random() * (RECTS_PER_UPDATE_MAX - RECTS_PER_UPDATE_MIN + 1));
-  const rects = subdivideRect({ x0: -halfW, y0: -halfH, x1: halfW, y1: halfH }, target);
-  for (let i = 0; i < maskPool.length; i++) {
-    const mesh = maskPool[i];
-    if (i >= rects.length) { mesh.visible = false; continue; }
-    const r = rects[i];
-    const w = r.x1 - r.x0, h = r.y1 - r.y0;
-    mesh.visible = true;
-    mesh.scale.set(w, h, 1);
-    mesh.position.set((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, 0.001);
-    pickMondrianColor(mesh.material.color);
+  if (spawn.forward) {
+    playerRig.position.x -= Math.sin(spawn.rotY) * spawn.forward;
+    playerRig.position.z -= Math.cos(spawn.rotY) * spawn.forward;
   }
+  updateCoords();
 }
 
-function subdivideRect(rect, count) {
-  const rects = [rect];
-  while (rects.length < count) {
-    let bestIndex = 0, bestArea = -1;
-    for (let i = 0; i < rects.length; i++) {
-      const r = rects[i];
-      const area = (r.x1 - r.x0) * (r.y1 - r.y0);
-      if (area > bestArea) { bestArea = area; bestIndex = i; }
-    }
-    const r = rects[bestIndex];
-    const w = r.x1 - r.x0, h = r.y1 - r.y0;
-    const t = 0.25 + Math.random() * 0.5;
-    if (w >= h) {
-      const xm = r.x0 + w * t;
-      rects[bestIndex] = { x0: r.x0, y0: r.y0, x1: xm, y1: r.y1 };
-      rects.push({ x0: xm, y0: r.y0, x1: r.x1, y1: r.y1 });
-    } else {
-      const ym = r.y0 + h * t;
-      rects[bestIndex] = { x0: r.x0, y0: r.y0, x1: r.x1, y1: ym };
-      rects.push({ x0: r.x0, y0: ym, x1: r.x1, y1: r.y1 });
-    }
+const worldPos = new THREE.Vector3();
+function updateCoords() {
+  playerRig.updateMatrixWorld(true);
+  camera.getWorldPosition(worldPos);
+  $('cd-x').textContent = worldPos.x.toFixed(2);
+  $('cd-y').textContent = worldPos.y.toFixed(2);
+  $('cd-z').textContent = worldPos.z.toFixed(2);
+  const deg = ((playerRig.rotation.y * 180 / Math.PI) % 360 + 360) % 360;
+  $('cd-yaw').textContent = deg.toFixed(0) + '°';
+}
+
+// Keep wherever the researcher nudged to as this trial's spawn point
+function captureSpawn() {
+  const s = cfg.spawn, p = 't' + (trialIndex + 1) + '-spawn-';
+  s.x = playerRig.position.x;
+  s.z = playerRig.position.z;
+  s.y = playerRig.position.y + camera.position.y;
+  s.rotY = playerRig.rotation.y;
+  s.forward = 0;
+  $(p + 'x').value = s.x.toFixed(2);
+  $(p + 'y').value = s.y.toFixed(2);
+  $(p + 'z').value = s.z.toFixed(2);
+  $(p + 'rot').value = (s.rotY * 180 / Math.PI).toFixed(0);
+  $(p + 'fwd').value = '0';
+}
+
+function selectTrial(i) {
+  trialIndex = i;
+  cfg = trials[i];
+  geckoMesh.scale.set(BASE_GECKO_WIDTH * cfg.scale, BASE_GECKO_HEIGHT * cfg.scale, 1);
+  geckoPhaseOn = true;
+  geckoTimer = flashTimer = 0;
+  refreshMondrian();
+  loadMap(cfg.mapFile);
+  applySpawn(cfg.spawn);
+}
+
+// ---------------- In-headset panel ----------------
+const panelCanvas = document.createElement('canvas');
+panelCanvas.width = 1024; panelCanvas.height = 768;
+const pctx = panelCanvas.getContext('2d');
+const panelTexture = new THREE.CanvasTexture(panelCanvas);
+panelTexture.colorSpace = THREE.SRGBColorSpace;
+panelTexture.anisotropy = MAX_ANISO;
+const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9),
+  new THREE.MeshBasicMaterial({ map: panelTexture, depthTest: false, depthWrite: false, toneMapped: false }));
+panel.renderOrder = 100;
+panel.visible = false;
+playerRig.add(panel);
+
+let buttons = [], placeFrames = 0, lastSecond = -1;
+
+function mapsLoading() {
+  return trials.some(t => !maps.get(t.mapFile) || maps.get(t.mapFile).state === 'loading');
+}
+function mapsFailed() {
+  return trials.some(t => maps.get(t.mapFile) && maps.get(t.mapFile).state === 'failed');
+}
+
+function text(str, y, size, color) {
+  pctx.fillStyle = color || '#fff';
+  pctx.font = size + 'px sans-serif';
+  pctx.fillText(str, 512, y);
+}
+function button(label, y, h, action, on) {
+  const b = { x: 212, y, w: 600, h, action };
+  pctx.fillStyle = on ? '#0078d4' : '#333';
+  pctx.fillRect(b.x, b.y, b.w, b.h);
+  pctx.strokeStyle = '#888'; pctx.lineWidth = 3;
+  pctx.strokeRect(b.x, b.y, b.w, b.h);
+  text(label, y + h / 2, 42);
+  if (action) buttons.push(b);
+}
+
+function drawPanel() {
+  buttons = [];
+  pctx.fillStyle = '#111';
+  pctx.fillRect(0, 0, 1024, 768);
+  pctx.textAlign = 'center';
+  pctx.textBaseline = 'middle';
+  const secs = Math.max(0, Math.ceil(stateTimer / 1000));
+
+  if (trialState === 'idle') {
+    text('Ready', 180, 64, '#9cf');
+    text('Point at the button and pull the trigger', 280, 36);
+    if (mapsLoading()) button('Loading maps…', 390, 130, null, false);
+    else button('Start trial', 390, 130, startTrial, true);
+    if (mapsFailed()) text('WARNING: a map failed to load. Tell the researcher.', 600, 34, '#ff6b6b');
+  } else if (trialState === 'q1' || trialState === 'q2') {
+    const first = trialState === 'q1';
+    const options = first ? Q1_OPTIONS : Q2_OPTIONS;
+    text(first ? 'Did you notice anything?' : 'What did you notice?', 90, 52, '#9cf');
+    options.forEach((label, i) => button((i + 1) + '. ' + label, 170 + i * 125, 100,
+      () => { selected = i; drawPanel(); }, selected === i));
+    text('Time: ' + secs + ' s', 720, 36, '#9cf');
+  } else if (trialState === 'gap') {
+    text('Moving on to trial 2', 320, 60, '#9cf');
+    text('Time: ' + secs + ' s', 430, 44);
+  } else if (trialState === 'done') {
+    text('All done. Thank you!', 340, 60, '#9cf');
+    text('Please tell the researcher.', 440, 40);
   }
-  return rects;
+  panelTexture.needsUpdate = true;
 }
 
-function pickMondrianColor(target) {
-  let r = Math.random();
-  for (const e of MONDRIAN_COLORS) { r -= e.weight; if (r <= 0) { target.copy(e.color); return; } }
-  target.copy(MONDRIAN_COLORS[0].color);
+function placePanel() {
+  const yaw = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y;
+  panel.position.set(camera.position.x - Math.sin(yaw) * 1.4,
+    camera.position.y - 0.05, camera.position.z - Math.cos(yaw) * 1.4);
+  panel.rotation.set(0, yaw, 0);
 }
 
-function onEnterVR() {
-  if (!('xr' in navigator)) return;
-  // Resume audio from VR entry (user gesture)
-  if (audioListener && audioListener.context.state === 'suspended') {
-    audioListener.context.resume().catch(()=>{});
-  }
-  startBGM();
-  navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] })
-    .then(session => { renderer.xr.setSession(session); })
-    .catch(err => setHud('XR failed: ' + err.message));
+// ---------------- Pointing and clicking ----------------
+const raycaster = new THREE.Raycaster();
+
+function clickRay() {
+  if (!panel.visible) return;
+  const hit = raycaster.intersectObject(panel)[0];
+  if (!hit) return;
+  const x = hit.uv.x * 1024, y = (1 - hit.uv.y) * 768;
+  const b = buttons.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+  if (b) b.action();
 }
 
-function onXRSessionStart() {
-  vrButton.style.display = 'none';
-  lastFrameTime = 0;
-  flashAccumulator = 0;
-  lastLayerSignature = '';
-  inVR = true;
-  const cfg = trialConfigs[currentTrialIndex];
-  applySpawnToRig(cfg.spawn);
-  if (finishPressed) {
-    const sb = document.getElementById('start-btn-floating');
-    sb.style.display = 'inline-block';
-    sb.disabled = false;
-  }
-  setHud('XR active.');
+const controllers = [0, 1].map(i => {
+  const c = renderer.xr.getController(i);
+  const ray = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -2)]),
+    new THREE.LineBasicMaterial({ color: 0x66ccff, depthTest: false }));
+  ray.renderOrder = 101;
+  c.add(ray);
+  c.addEventListener('selectstart', () => {
+    playerRig.updateMatrixWorld(true);
+    const q = c.getWorldQuaternion(new THREE.Quaternion());
+    raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld);
+    raycaster.ray.direction.set(0, 0, -1).applyQuaternion(q);
+    clickRay();
+  });
+  playerRig.add(c);
+  return c;
+});
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (renderer.xr.isPresenting) return;
+  raycaster.setFromCamera(new THREE.Vector2(
+    e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
+  clickRay();
+});
+
+// ---------------- Trial flow ----------------
+function setState(next, duration) {
+  trialState = next;
+  stateTimer = duration || 0;
+  selected = -1;
+  lastSecond = -1;
+  if (next !== 'running') placeFrames = 3;
+  drawPanel();
 }
 
-function onXRSessionEnd() {
-  vrButton.style.display = 'inline-block';
-  lastFrameTime = 0;
-  flashAccumulator = 0;
-  inVR = false;
-  setHud('XR session ended.');
+function startTrial() {
+  if (trialState !== 'idle' || mapsLoading()) return;
+  playAudio();
+  selectTrial(0);
+  trialElapsed = 0;
+  setState('running');
+  setStatus('Trial 1 started.');
 }
 
-function ensureXRLayers() {
-  const xrCamera = renderer.xr.getCamera();
-  if (!xrCamera || !xrCamera.cameras || xrCamera.cameras.length < 2) return;
-  const leftCam = xrCamera.cameras[0];
-  const rightCam = xrCamera.cameras[1];
-  const leftLayers = [LAYER_WORLD];
-  const rightLayers = [LAYER_WORLD];
-  if (maskOnLeft) leftLayers.push(LAYER_MASK);
-  if (maskOnRight) rightLayers.push(LAYER_MASK);
-  if (geckoVisible) {
-    if (geckoOnLeft) leftLayers.push(LAYER_GECKO);
-    if (geckoOnRight) rightLayers.push(LAYER_GECKO);
-  }
-  leftCam.layers.disableAll();
-  for (const l of leftLayers) leftCam.layers.enable(l);
-  rightCam.layers.disableAll();
-  for (const l of rightLayers) rightCam.layers.enable(l);
-  const sig = leftLayers.join(',') + '|' + rightLayers.join(',');
-  if (sig !== lastLayerSignature) lastLayerSignature = sig;
-}
-
-// ---------------------------------------------------------------
-// Head-gaze walking
-// ---------------------------------------------------------------
-function getHeadForwardFlat() {
-  const q = new THREE.Quaternion();
-  if (renderer.xr.isPresenting) {
-    const xrCam = renderer.xr.getCamera();
-    if (xrCam) xrCam.getWorldQuaternion(q);
-    else camera.getWorldQuaternion(q);
-  } else {
-    camera.getWorldQuaternion(q);
-  }
-  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
-  fwd.y = 0;
-  if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
-  return fwd.normalize();
-}
-function getHeadRightFlat() {
-  const fwd = getHeadForwardFlat();
-  return new THREE.Vector3(fwd.z, 0, -fwd.x).normalize();
-}
-
-function processXRInput(delta) {
-  let walkX = 0, walkY = 0;
-
-  if (renderer.xr.isPresenting) {
-    const session = renderer.xr.getSession();
-    if (session) {
-      for (const src of session.inputSources) {
-        if (!src.gamepad) continue;
-        const axes = src.gamepad.axes;
-        if (axes.length >= 2 && src.handedness === 'left') {
-          let ax = axes[0], ay = axes[1];
-          if (Math.abs(ax) < MOVE_DEADZONE) ax = 0;
-          if (Math.abs(ay) < MOVE_DEADZONE) ay = 0;
-          walkX = ax;
-          walkY = ay;
-        }
-        if (qpVisible && qpMode === 'question' && src.handedness === 'left' && axes.length >= 2) {
-          const ay = axes[1];
-          if (ay > 0.7 && !prevButtons.left.up) {
-            prevButtons.left.up = true;
-            qpSelected = Math.max(0, qpSelected - 1);
-            drawQuestionPanel();
-          } else if (ay <= 0.3) {
-            prevButtons.left.up = false;
-          }
-          if (ay < -0.7 && !prevButtons.left.down) {
-            prevButtons.left.down = true;
-            qpSelected = Math.min(qpOptions.length - 1, qpSelected + 1);
-            drawQuestionPanel();
-          } else if (ay >= -0.3) {
-            prevButtons.left.down = false;
-          }
-        }
-        const buttons = src.gamepad.buttons;
-        if (buttons && buttons.length > 0) {
-          const pressed = buttons[0].pressed;
-          const key = src.handedness || 'left';
-          if (pressed && !prevButtons[key].trigger) {
-            prevButtons[key].trigger = true;
-            // First trigger press also unlocks audio
-            if (audioListener && audioListener.context.state === 'suspended') {
-              audioListener.context.resume().catch(()=>{});
-            }
-            if (!audioSound?.isPlaying) startBGM();
-            if (qpVisible && qpMode === 'question' && qpSelected >= 0) {
-              confirmAnswer(qpSelected);
-            }
-          } else if (!pressed) {
-            prevButtons[key].trigger = false;
-          }
-        }
-      }
-    }
-  } else {
-    if (keys['w']) walkY = -1;
-    if (keys['s']) walkY = 1;
-    if (keys['a']) walkX = -1;
-    if (keys['d']) walkX = 1;
-  }
-
-  if (qpVisible) { walkX = 0; walkY = 0; }
-
-  if (walkX !== 0 || walkY !== 0) {
-    const fwd = getHeadForwardFlat();
-    const right = getHeadRightFlat();
-    const move = new THREE.Vector3()
-      .addScaledVector(fwd, -walkY)
-      .addScaledVector(right, walkX);
-    if (move.lengthSq() > 0) {
-      move.normalize().multiplyScalar(walkSpeed * delta);
-      playerRig.position.x += move.x;
-      playerRig.position.z += move.z;
-      updateCoordsDisplay();
-    }
-  }
-}
-
-function confirmAnswer(idx) {
-  questionSelected = idx;
-  drawQuestionPanel();
-  recordAndAdvance();
-}
-
-function recordAndAdvance() {
+function advanceState() {
   if (trialState === 'q1') {
-    if (currentTrialIndex === 0) recordedAnswers.trial1.q1 = questionSelected;
-    else recordedAnswers.trial2.q1 = questionSelected;
-    trialState = 'q2';
-    questionTimer = QUESTION_SECONDS * 1000;
-    questionSelected = -1;
-    showQuestionPanel('Q2', 'What did you notice?', ['1. A dog', '2. A Gecko', '3. A tree', '4. Others']);
+    answers[trialIndex].q1 = selected >= 0 ? selected : null;
+    setState('q2', QUESTION_MS);
   } else if (trialState === 'q2') {
-    if (currentTrialIndex === 0) recordedAnswers.trial1.q2 = questionSelected;
-    else recordedAnswers.trial2.q2 = questionSelected;
-    trialState = 'gap';
-    gapTimer = GAP_SECONDS * 1000;
-    showGapPanel();
+    answers[trialIndex].q2 = selected >= 0 ? selected : null;
+    if (trialIndex === 0) setState('gap', GAP_MS);
+    else {
+      setState('done');
+      bgm.pause(); bgm.currentTime = 0;
+      $('reveal-btn').style.display = 'block';
+      setStatus('All trials complete. Exit VR, then press "Reveal answers".');
+    }
+  } else if (trialState === 'gap') {
+    selectTrial(1);
+    trialElapsed = 0;
+    setState('running');
+    setStatus('Trial 2 started.');
   }
 }
 
-function render(time) {
-  if (lastFrameTime === 0) lastFrameTime = time;
-  const deltaMs = Math.min(time - lastFrameTime, 100);
-  const deltaSec = deltaMs / 1000;
-  lastFrameTime = time;
+// ---------------- Participant view ----------------
+function setParticipantUI(on) {
+  participantView = on;
+  const keepHidden = trialState !== 'idle';
+  $('controls').style.display = on || keepHidden ? 'none' : 'block';
+  $('coords-display').style.display = on ? 'none' : 'block';
+  $('vr-button').style.display = on ? 'none' : 'block';
+}
 
-  if (trialState === 'running') {
-    geckoTimer += deltaMs;
-    const phaseMs = (geckoVisible ? GECKO_ON_SECONDS : GECKO_OFF_SECONDS) * 1000;
-    if (geckoTimer >= phaseMs) {
-      geckoTimer = 0;
-      geckoVisible = !geckoVisible;
-      lastLayerSignature = '';
+function prepareParticipantView() {
+  if (trialState === 'idle') {
+    captureSpawn();
+    selectTrial(0);
+  }
+  setParticipantUI(true);
+  lastSecond = -1;
+  placeFrames = 3;
+  drawPanel();
+}
+
+function playAudio() {
+  if (trialState === 'done') return;
+  bgm.volume = 0.6;
+  bgm.play().catch(err => { assetStatus.audio = 'blocked: ' + err.message; updateHud(); });
+}
+
+let xrSupported = false;
+
+async function enterParticipantView() {
+  if (entering || participantView) return;
+  entering = true;
+  try {
+    if (xrSupported) {
+      // requestSession and audio must both start directly from this click
+      const request = navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
+      playAudio();
+      const session = await request;
+      const native = XRWebGLLayer.getNativeFramebufferScaleFactor(session);
+      renderer.xr.setFramebufferScaleFactor(native * XR_QUALITY);
+      prepareParticipantView();
+      await renderer.xr.setSession(session);
+      setStatus('Participant view (VR). Left stick = walk, right stick = turn.');
+    } else {
+      playAudio();
+      prepareParticipantView();
+      setStatus('ON-SCREEN TEST MODE, no VR and no per-eye separation. Press Esc to exit.');
     }
-    if (geckoVisible && geckoMesh.visible) {
-      const onMs = GECKO_ON_SECONDS * 1000;
-      const rampMs = Math.min(geckoRampSeconds * 1000, onMs / 2);
-      let env = 1;
-      if (rampMs > 0) {
-        if (geckoTimer < rampMs) env = geckoTimer / rampMs;
-        else if (geckoTimer > onMs - rampMs) env = (onMs - geckoTimer) / rampMs;
+  } catch (err) {
+    setParticipantUI(false);
+    setStatus('Could not enter VR: ' + err.message);
+  } finally {
+    entering = false;
+  }
+}
+
+function leaveParticipantView() {
+  if (!participantView) return;
+  setParticipantUI(false);
+  bgm.pause();
+  camera.layers.enableAll();
+  camera.position.set(0, cfg.spawn.y, 0);
+  camera.rotation.set(0, 0, 0);
+  camera.fov = 70;
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  setStatus(trialState === 'idle' || trialState === 'done'
+    ? 'Exited participant view.'
+    : 'Paused. Press "Enter participant view" to resume.');
+}
+renderer.xr.addEventListener('sessionend', leaveParticipantView);
+
+// ---------------- Movement ----------------
+function stick(gamepad) {
+  const a = gamepad.axes;
+  const x = a.length >= 4 ? a[2] : a[0] || 0;
+  const y = a.length >= 4 ? a[3] : a[1] || 0;
+  return { x: Math.abs(x) < MOVE_DEADZONE ? 0 : x, y: Math.abs(y) < MOVE_DEADZONE ? 0 : y };
+}
+
+function processMovement(dt) {
+  let x = 0, y = 0, turn = 0;
+  if (renderer.xr.isPresenting) {
+    let rightY = 0;
+    for (const src of renderer.xr.getSession().inputSources) {
+      if (!src.gamepad) continue;
+      const s = stick(src.gamepad);
+      if (src.handedness === 'left') { x = s.x; y = s.y; }
+      else if (src.handedness === 'right') {
+        rightY = s.y;
+        if (Math.abs(s.x) > Math.abs(s.y)) turn = s.x;
       }
-      geckoMaterial.opacity = currentOpacity * THREE.MathUtils.clamp(env, 0, 1);
     }
-    const interval = 1000 / flashHz;
-    flashAccumulator += deltaMs;
-    if (flashAccumulator >= interval) {
-      flashAccumulator = 0;
+    if (x === 0 && y === 0 && turn === 0) y = rightY;
+  } else {
+    if (keys.w) y = -1;
+    if (keys.s) y = 1;
+    if (keys.a) x = -1;
+    if (keys.d) x = 1;
+    if (keys.arrowleft) turn = -1;
+    if (keys.arrowright) turn = 1;
+  }
+  if (!x && !y && !turn) return;
+
+  playerRig.rotation.y -= turn * TURN_SPEED * dt;
+  if (x || y) {
+    // Walk relative to where the head is facing
+    const headYaw = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y;
+    const yaw = playerRig.rotation.y + headYaw;
+    const move = new THREE.Vector3(
+      Math.sin(yaw) * y + Math.cos(yaw) * x, 0,
+      Math.cos(yaw) * y - Math.sin(yaw) * x);
+    move.normalize().multiplyScalar(cfg.speed * dt);
+    playerRig.position.add(move);
+  }
+  updateCoords();
+}
+
+// ---------------- Render loop ----------------
+function render(time) {
+  const dtMs = lastTime ? Math.min(time - lastTime, 100) : 0;
+  lastTime = time;
+  const inVR = renderer.xr.isPresenting;
+  const running = trialState === 'running';
+  const showWorld = running || trialState === 'idle';
+  // In participant view, stimuli only run during a trial
+  const stimuli = participantView ? running : showWorld;
+
+  processMovement(dtMs / 1000);
+  showMap(showWorld);
+
+  if (stimuli) {
+    geckoTimer += dtMs;
+    if (geckoTimer >= (geckoPhaseOn ? GECKO_ON_MS : GECKO_OFF_MS)) {
+      geckoTimer = 0;
+      geckoPhaseOn = !geckoPhaseOn;
+    }
+    flashTimer += dtMs;
+    if (flashTimer >= 1000 / cfg.flashHz) {
+      flashTimer %= 1000 / cfg.flashHz;
       refreshMondrian();
     }
   }
+  const ramp = Math.min(cfg.ramp * 1000, GECKO_ON_MS / 2);
+  const envelope = ramp > 0 ? THREE.MathUtils.clamp(Math.min(geckoTimer, GECKO_ON_MS - geckoTimer) / ramp, 0, 1) : 1;
+  geckoMaterial.opacity = cfg.opacity * envelope;
+  mask.visible = stimuli;
+  geckoMesh.visible = stimuli && geckoPhaseOn && !!cfg.targetFile;
 
-  processXRInput(deltaSec);
+  panel.visible = participantView && !running;
+  controllers.forEach(c => c.visible = panel.visible);
 
-  if (renderer.xr.isPresenting) {
-    camera.position.y = trialConfigs[currentTrialIndex].spawn.y;
-  }
-
-  if (renderer.xr.isPresenting) {
-    ensureXRLayers();
-  } else {
-    camera.layers.disableAll();
-    camera.layers.enable(LAYER_WORLD);
-    camera.layers.enable(LAYER_MASK);
-    if (geckoVisible) camera.layers.enable(LAYER_GECKO);
-  }
-
-  if (qpVisible && questionPanel) {
-    positionPanelInFront();
-  }
-
-  if (trialState === 'running') {
-    trialElapsed += deltaMs;
-    if (trialElapsed >= trialDurationMs) {
-      trialState = 'q1';
-      questionTimer = QUESTION_SECONDS * 1000;
-      questionSelected = -1;
-      showQuestionPanel('Trial ended', 'Q1: Did you notice anything?', ['1. Yes', '2. No']);
+  if (participantView) {
+    if (running) {
+      trialElapsed += dtMs;
+      if (trialElapsed >= cfg.durationMin * 60000) setState('q1', QUESTION_MS);
+    } else if (trialState === 'q1' || trialState === 'q2' || trialState === 'gap') {
+      stateTimer -= dtMs;
+      const second = Math.ceil(stateTimer / 1000);
+      if (second !== lastSecond) { lastSecond = second; drawPanel(); }
+      if (stateTimer <= 0) advanceState();
     }
-  } else if (trialState === 'q1' || trialState === 'q2') {
-    questionTimer -= deltaMs;
-    qpTimerText = 'Time: ' + Math.max(0, Math.ceil(questionTimer / 1000)) + ' s';
-    drawQuestionPanel();
-    if (questionTimer <= 0) {
-      recordAndAdvance();
-    }
-  } else if (trialState === 'gap') {
-    gapTimer -= deltaMs;
-    qpTimerText = 'Time: ' + Math.max(0, Math.ceil(gapTimer / 1000)) + ' s';
-    drawQuestionPanel();
-    if (gapTimer <= 0) {
-      hideQuestionPanel();
-      if (currentTrialIndex === 0) {
-        currentTrialIndex = 1;
-        applyTrialConfig(trialConfigs[1], () => {
-          trialState = 'running';
-          trialElapsed = 0;
-          geckoTimer = 0;
-          geckoVisible = true;
-          setWorldVisible(true);
-          setHud('Trial 2 started.');
+    if (placeFrames > 0 && --placeFrames === 0) placePanel();
+  }
+
+  camera.layers.enableAll();
+  if (inVR) {
+    const eyes = renderer.xr.getCamera().cameras;
+    if (eyes.length >= 2) {
+      [[eyes[0], cfg.maskOnLeft, cfg.geckoOnLeft], [eyes[1], cfg.maskOnRight, cfg.geckoOnRight]]
+        .forEach(([eye, showMask, showGecko]) => {
+          eye.layers.set(LAYER_WORLD);
+          if (showMask) eye.layers.enable(LAYER_MASK);
+          if (showGecko) eye.layers.enable(LAYER_GECKO);
         });
-      } else {
-        trialState = 'done';
-        stopBGM();
-        showResultsPanel();
-        document.getElementById('reveal-btn').style.display = 'inline-block';
-        setHud('All trials complete.');
-      }
     }
   }
-
   renderer.render(scene, camera);
 }
 
-function onRevealAnswers() {
-  const t1 = recordedAnswers.trial1;
-  const t2 = recordedAnswers.trial2;
-  const lines = [
-    'TRIAL 1',
-    '  Q1 (Did you notice anything?): ' + (t1.q1 === null ? '—' : (t1.q1 === 0 ? 'Yes' : 'No')),
-    '  Q2 (What did you notice?): ' + (t1.q2 === null ? '—' : ['A dog', 'A Gecko', 'A tree', 'Others'][t1.q2]),
-    '',
-    'TRIAL 2',
-    '  Q1 (Did you notice anything?): ' + (t2.q1 === null ? '—' : (t2.q1 === 0 ? 'Yes' : 'No')),
-    '  Q2 (What did you notice?): ' + (t2.q2 === null ? '—' : ['A dog', 'A Gecko', 'A tree', 'Others'][t2.q2])
-  ];
-  console.log('[CFS] RESULTS\n' + lines.join('\n'));
-  showResultsPanel();
+// ---------------- Controls ----------------
+function bindRange(id, key, trial, format, after) {
+  const el = $(id);
+  const apply = () => {
+    trials[trial][key] = parseFloat(el.value);
+    $(id + '-val').textContent = format(trials[trial][key]);
+  };
+  el.addEventListener('input', () => {
+    apply();
+    if (trialIndex === trial) geckoMesh.scale.set(BASE_GECKO_WIDTH * cfg.scale, BASE_GECKO_HEIGHT * cfg.scale, 1);
+    if (after) after();
+  });
+  apply();
 }
 
-function onResize() {
+function bindSpawn(prefix, trial) {
+  const names = ['x', 'y', 'z', 'rot', 'fwd'];
+  const apply = () => {
+    const [x, y, z, rot, fwd] = names.map(n => parseFloat($(prefix + '-spawn-' + n).value) || 0);
+    trials[trial].spawn = { x, y: y || 1.6, z, rotY: rot * Math.PI / 180, forward: fwd };
+    if (trialIndex === trial) applySpawn(trials[trial].spawn);
+  };
+  names.forEach(n => $(prefix + '-spawn-' + n).addEventListener('input', apply));
+  apply();
+}
+
+['t1', 't2'].forEach((p, i) => {
+  bindSpawn(p, i);
+  bindRange(p + '-scale', 'scale', i, v => v.toFixed(2) + '×');
+  bindRange(p + '-flash', 'flashHz', i, v => v + ' Hz');
+  bindRange(p + '-speed', 'speed', i, v => v.toFixed(1) + ' m/s');
+  bindRange(p + '-duration', 'durationMin', i, v => v + ' min');
+  ['mask-left:maskOnLeft', 'mask-right:maskOnRight'].concat(i === 0 ? ['gecko-left:geckoOnLeft', 'gecko-right:geckoOnRight'] : [])
+    .forEach(pair => {
+      const [id, key] = pair.split(':');
+      const el = $(p + '-' + id);
+      trials[i][key] = el.checked;
+      el.addEventListener('change', () => trials[i][key] = el.checked);
+    });
+  $(p + '-map').addEventListener('change', e => { trials[i].mapFile = e.target.value.trim(); loadMap(trials[i].mapFile); });
+});
+bindRange('t1-opacity', 'opacity', 0, v => v.toFixed(2));
+bindRange('t1-blur', 'blur', 0, v => v + ' px', buildGeckoTexture);
+bindRange('t1-cutoff', 'cutoff', 0, v => v, buildGeckoTexture);
+bindRange('t1-ramp', 'ramp', 0, v => v.toFixed(2) + ' s');
+$('t1-target').addEventListener('change', e => { trials[0].targetFile = e.target.value.trim(); loadGeckoImage(trials[0].targetFile); });
+
+document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + btn.dataset.tab));
+  selectTrial(Number(btn.dataset.tab));
+}));
+
+function toggleControls() {
+  const collapsed = $('controls').classList.toggle('collapsed');
+  $('controls-toggle').textContent = collapsed ? '+' : '–';
+}
+$('controls-toggle').addEventListener('click', toggleControls);
+
+addEventListener('keydown', e => {
+  if (e.target.matches('input[type="text"]')) return;   // typing must not move the player
+  if (e.key === 'Escape' && !renderer.xr.isPresenting) { leaveParticipantView(); return; }
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (participantView) return;
+  if (k === 'c') toggleControls();
+  if ('ijkluo'.includes(k) && k.length === 1) {
+    const yaw = playerRig.rotation.y, s = 0.25;
+    const f = (k === 'i') - (k === 'k'), r = (k === 'l') - (k === 'j');
+    playerRig.position.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * s;
+    playerRig.position.z += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * s;
+    playerRig.position.y += ((k === 'u') - (k === 'o')) * s;
+    updateCoords();
+  }
+});
+addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+addEventListener('blur', () => Object.keys(keys).forEach(k => keys[k] = false));
+addEventListener('resize', () => {
+  if (renderer.xr.isPresenting) return;
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-}
+});
 
-function setHud(msg) {
-  if (hud) hud.textContent = 'Status: ' + msg;
-  console.log('[CFS] ' + msg);
+// ---------------- Answers ----------------
+function answersText() {
+  const pick = (opts, v) => v === null ? '(no answer)' : opts[v];
+  const lines = ['CFS Experiment — Recorded Answers', 'Timestamp: ' + new Date().toISOString()];
+  answers.forEach((a, i) => lines.push('', 'Trial ' + (i + 1) + ':',
+    '  Q1 (Did you notice anything?): ' + pick(Q1_OPTIONS, a.q1),
+    '  Q2 (What did you notice?): ' + pick(Q2_OPTIONS, a.q2)));
+  return lines.join('\n');
 }
+$('reveal-btn').addEventListener('click', () => {
+  $('answers-text').textContent = answersText();
+  $('answers-panel').style.display = 'block';
+});
+$('close-answers-btn').addEventListener('click', () => $('answers-panel').style.display = 'none');
+$('download-answers-btn').addEventListener('click', () => {
+  const url = URL.createObjectURL(new Blob([answersText()], { type: 'text/plain' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'cfs_answers_' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 
-init();
+// ---------------- Start ----------------
+function audioReady() { assetStatus.audio = 'OK'; updateHud(); }
+function audioFailed() { assetStatus.audio = 'FAILED – check audio.mp3 is next to this HTML file'; updateHud(); }
+bgm.addEventListener('canplay', audioReady);
+bgm.addEventListener('error', audioFailed);
+if (bgm.error) audioFailed(); else if (bgm.readyState >= 3) audioReady();
+
+trials.forEach(t => loadMap(t.mapFile));
+loadGeckoImage(trials[0].targetFile);
+selectTrial(0);
+drawPanel();
+renderer.setAnimationLoop(render);
+$('vr-button').addEventListener('click', enterParticipantView);
+setStatus('Checking for VR…');
+(navigator.xr ? navigator.xr.isSessionSupported('immersive-vr') : Promise.resolve(false))
+  .catch(() => false)
+  .then(ok => {
+    xrSupported = ok;
+    setStatus(ok ? 'VR available ✓' : 'No VR detected. The button opens an on-screen test mode.');
+  });
 </script>
 </body>
 </html>
