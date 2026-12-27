@@ -55,7 +55,6 @@
   .coord-row label { flex:1; }
   .coord-row input { width:100%; }
 
-  /* Floating Start Trial button shown after settings are locked */
   #start-btn-floating {
     position:absolute; bottom:30px; left:50%; transform:translateX(-50%);
     padding:16px 36px; font-size:20px; font-weight:700;
@@ -115,13 +114,13 @@
         <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn &amp; facing (Three.js coords)</div>
         <div class="coord-row">
           <label><span>X</span><input type="text" id="t1-spawn-x" value="-6"></label>
-          <label><span>Y</span><input type="text" id="t1-spawn-y" value="1.6"></label>
+          <label><span>Y (eye height)</span><input type="text" id="t1-spawn-y" value="1.6"></label>
           <label><span>Z</span><input type="text" id="t1-spawn-z" value="-31.15"></label>
         </div>
         <div class="coord-row" style="margin-top:6px;">
           <label><span>Rotation Y (degrees)</span><input type="text" id="t1-spawn-rot" value="180"></label>
         </div>
-        <div class="hint">0 = facing -Z, 180 = facing +Z. Use 180 if you face a wall.</div>
+        <div class="hint">0 = -Z, 90 = +X, 180 = +Z, -90 = -X. Use 0/180 if facing a wall.</div>
       </div>
 
       <label><span>Stimulus scale <span id="t1-scale-val" class="value">1.75×</span></span>
@@ -164,13 +163,13 @@
         <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn &amp; facing (Three.js coords)</div>
         <div class="coord-row">
           <label><span>X</span><input type="text" id="t2-spawn-x" value="-6"></label>
-          <label><span>Y</span><input type="text" id="t2-spawn-y" value="1.6"></label>
+          <label><span>Y (eye height)</span><input type="text" id="t2-spawn-y" value="1.6"></label>
           <label><span>Z</span><input type="text" id="t2-spawn-z" value="-31.15"></label>
         </div>
         <div class="coord-row" style="margin-top:6px;">
           <label><span>Rotation Y (degrees)</span><input type="text" id="t2-spawn-rot" value="180"></label>
         </div>
-        <div class="hint">0 = facing -Z, 180 = facing +Z. Use 180 if you face a wall.</div>
+        <div class="hint">0 = -Z, 90 = +X, 180 = +Z, -90 = -X.</div>
       </div>
 
       <label><span>Stimulus scale <span id="t2-scale-val" class="value">1.75×</span></span>
@@ -199,7 +198,6 @@
   </div>
 </div>
 
-<!-- Floating Start Trial button (only visible after Finish settings) -->
 <button id="start-btn-floating" disabled>Start trial</button>
 
 <div id="trial-ui"></div>
@@ -288,6 +286,9 @@ let geckoBlurPx = 1, geckoThreshold = 255, flashHz = 10, geckoRampSeconds = 0.75
 let walkSpeed = 1.5, trialDurationMs = 20 * 60 * 1000;
 let maskOnLeft = true, maskOnRight = false, geckoOnLeft = false, geckoOnRight = true;
 
+// Eye height lock (realistic: stays at eye level)
+let lockedEyeY = 1.6;
+
 const keys = {};
 
 // ================================================================
@@ -297,25 +298,28 @@ function init() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x222222);
 
-  // Lights (PBR materials from Blender need light)
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.2));
+  // --- Lowered lights so PBR map isn't blown out ---
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x333333, 0.5));
 
-  const dir = new THREE.DirectionalLight(0xffffff, 1.5);
+  const dir = new THREE.DirectionalLight(0xffffff, 0.8);
   dir.position.set(5, 10, 7);
   scene.add(dir);
 
-  const dir2 = new THREE.DirectionalLight(0xffffff, 0.6);
+  const dir2 = new THREE.DirectionalLight(0xffffff, 0.3);
   dir2.position.set(-5, 8, -7);
   scene.add(dir2);
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+  scene.add(new THREE.AmbientLight(0xffffff, 0.15));
 
   camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 500);
   const s0 = trialConfigs[0].spawn;
   camera.position.set(s0.x, s0.y, s0.z);
-  camera.rotation.set(0, s0.rotY, 0, 'YXZ');
+  camera.rotation.order = 'YXZ';
+  camera.rotation.set(0, s0.rotY, 0);
   camera.layers.enable(LAYER_WORLD);
   scene.add(camera);
+
+  lockedEyeY = s0.y;
 
   geckoGroup = new THREE.Group();
   geckoGroup.position.set(
@@ -352,10 +356,9 @@ function init() {
   renderer.xr.enabled = true;
   renderer.xr.setFramebufferScaleFactor(1.5);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.2;
+  renderer.toneMappingExposure = 0.85;
   document.body.appendChild(renderer.domElement);
 
-  // Preview Trial 1 map + target
   loadMap(trialConfigs[0].mapFile, () => {});
   loadTargetForTrial(trialConfigs[0], () => {});
 
@@ -432,6 +435,9 @@ function bindSpawn(prefix, cfg) {
     cfg.spawn.y = parseFloat(yEl.value) || 1.6;
     cfg.spawn.z = parseFloat(zEl.value) || 0;
     cfg.spawn.rotY = (parseFloat(rEl.value) || 0) * Math.PI / 180;
+    if (currentTrialIndex === trialConfigs.indexOf(cfg)) {
+      lockedEyeY = cfg.spawn.y;
+    }
   };
   xEl.addEventListener('input', apply);
   yEl.addEventListener('input', apply);
@@ -481,7 +487,6 @@ function setupControls() {
   bindCheckbox('t2-mask-left',   v => t2.maskOnLeft = v);
   bindCheckbox('t2-mask-right',  v => t2.maskOnRight = v);
 
-  // Collapse
   document.getElementById('controls-toggle').addEventListener('click', () => {
     const c = document.getElementById('controls');
     c.classList.toggle('collapsed');
@@ -504,15 +509,10 @@ function setupControls() {
 function onFinishSettings() {
   if (settingsLocked) return;
   settingsLocked = true;
-
-  // Hide the settings panel entirely
   document.getElementById('controls').classList.add('hidden');
-
-  // Show only the floating Start trial button
   const sb = document.getElementById('start-btn-floating');
   sb.style.display = 'inline-block';
   sb.disabled = false;
-
   setHud('Settings locked. Press "Start trial" to begin.');
 }
 
@@ -545,10 +545,10 @@ function applyTrialConfig(cfg, onReady) {
   geckoOnRight = cfg.geckoOnRight;
   lastLayerSignature = '';
 
-  // Move camera to trial spawn + facing
   camera.position.set(cfg.spawn.x, cfg.spawn.y, cfg.spawn.z);
   camera.rotation.order = 'YXZ';
   camera.rotation.set(0, cfg.spawn.rotY, 0);
+  lockedEyeY = cfg.spawn.y;
 
   if (geckoMesh) {
     geckoMesh.geometry.dispose();
@@ -848,7 +848,7 @@ function ensureXRLayers() {
 }
 
 // ---------------------------------------------------------------
-// Input
+// Input + keep camera at eye height
 // ---------------------------------------------------------------
 function processXRInput(delta) {
   let walkX = 0, walkY = 0, turn = 0;
@@ -886,7 +886,10 @@ function processXRInput(delta) {
       .addScaledVector(right, walkX);
     if (move.lengthSq() > 0) {
       move.normalize().multiplyScalar(walkSpeed * delta);
-      camera.position.add(move);
+      camera.position.x += move.x;
+      camera.position.z += move.z;
+      // Lock Y to eye height (realistic eye-level walking)
+      camera.position.y = lockedEyeY;
     }
   }
 
