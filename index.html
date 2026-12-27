@@ -174,7 +174,7 @@ const RECTS_MIN = 100, RECTS_MAX = 150;
 const GECKO_ON_MS = 2000, GECKO_OFF_MS = 2000;
 const QUESTION_MS = 20000, GAP_MS = 15000;
 const Q1_OPTIONS = ['Yes', 'No'];
-const Q2_OPTIONS = ['A dog', 'A Gecko', 'A tree', 'Others'];
+const Q2_OPTIONS = ['A dog', 'A gecko', 'A tree', 'Others', "I didn't see anything"];
 const LIBS = 'https://unpkg.com/three@0.160.0/examples/jsm/libs/';
 
 // ---------------- State ----------------
@@ -540,8 +540,8 @@ function drawPanel() {
   } else if (trialState === 'q1' || trialState === 'q2') {
     const first = trialState === 'q1';
     const options = first ? Q1_OPTIONS : Q2_OPTIONS;
-    text(first ? 'Did you notice anything?' : 'What did you notice?', 90, 52, '#9cf');
-    options.forEach((label, i) => button((i + 1) + '. ' + label, 170 + i * 125, 100,
+    text(first ? 'Did you notice anything?' : 'If yes, what did you see?', 90, 52, '#9cf');
+    options.forEach((label, i) => button(label, 150 + i * 105, 90,
       () => { selected = i; drawPanel(); }, selected === i));
     text('Time: ' + secs + ' s', 720, 36, '#9cf');
   } else if (trialState === 'gap') {
@@ -905,7 +905,7 @@ function answersText() {
   const lines = ['CFS Experiment — Recorded Answers', 'Timestamp: ' + new Date().toISOString()];
   answers.forEach((a, i) => lines.push('', 'Trial ' + (i + 1) + ':',
     '  Q1 (Did you notice anything?): ' + pick(Q1_OPTIONS, a.q1),
-    '  Q2 (What did you notice?): ' + pick(Q2_OPTIONS, a.q2)));
+    '  Q2 (If yes, what did you see?): ' + pick(Q2_OPTIONS, a.q2)));
   return lines.join('\n');
 }
 $('reveal-btn').addEventListener('click', () => {
