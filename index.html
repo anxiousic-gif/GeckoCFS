@@ -76,6 +76,8 @@
     <button id="controls-toggle">–</button>
   </div>
   <div id="controls-body">
+    <label><span>Exposure (both trials) <span id="exposure-val" class="value">1.00</span></span>
+      <input type="range" id="exposure" min="0.3" max="2" step="0.05" value="1"></label>
     <div class="tabs">
       <button class="tab-btn active" data-tab="0">Trial 1</button>
       <button class="tab-btn" data-tab="1">Trial 2</button>
@@ -159,6 +161,7 @@
 
 <script type="module">
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
@@ -215,10 +218,13 @@ function setStatus(msg) { statusMessage = msg; updateHud(); console.log('[CFS] '
 // ---------------- Scene ----------------
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x222222);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.0));
-const sun = new THREE.DirectionalLight(0xffffff, 1.1); sun.position.set(5, 10, 7); scene.add(sun);
-const fill = new THREE.DirectionalLight(0xffffff, 0.5); fill.position.set(-5, 8, -7); scene.add(fill);
-scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.3));
+const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.bias = -0.0002;
+sun.shadow.normalBias = 0.03;
+scene.add(sun, sun.target);
 
 const playerRig = new THREE.Group();
 scene.add(playerRig);
@@ -230,7 +236,17 @@ renderer.setPixelRatio(devicePixelRatio);
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
 renderer.xr.setFoveation(0);    // no blurry periphery
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;   // map and sun are static, so render shadows once per map
+
+// Environment map, generated in code (no HDR file needed)
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+pmrem.dispose();
 document.body.appendChild(renderer.domElement);
 const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 
@@ -401,6 +417,8 @@ function loadMap(url) {
     entry.root.traverse(o => {
       if (!o.isMesh) return;
       o.frustumCulled = false;
+      o.castShadow = ![].concat(o.material).some(m => m.transparent);   // glass casts no shadow
+      o.receiveShadow = true;
       [].concat(o.material).forEach(m => {
         m.side = THREE.DoubleSide;
         if (m.map) m.map.anisotropy = MAX_ANISO;
@@ -411,6 +429,7 @@ function loadMap(url) {
     const box = new THREE.Box3().setFromObject(entry.root);
     const size = box.getSize(new THREE.Vector3());
     entry.state = 'ok';
+    entry.box = box;
     entry.note = 'OK, size ' + size.x.toFixed(1) + ' × ' + size.y.toFixed(1) + ' × ' + size.z.toFixed(1) +
       ' m, X ' + box.min.x.toFixed(1) + ' to ' + box.max.x.toFixed(1) +
       ', Z ' + box.min.z.toFixed(1) + ' to ' + box.max.z.toFixed(1);
@@ -428,10 +447,31 @@ function loadMap(url) {
   });
 }
 
+let shadowedMap = null;
+
+// Fit the sun's shadow area to the map being shown, then render the shadows once
+function fitShadows(entry) {
+  const center = entry.box.getCenter(new THREE.Vector3());
+  const radius = entry.box.getSize(new THREE.Vector3()).length() / 2;
+  sun.target.position.copy(center);
+  sun.position.copy(center).addScaledVector(new THREE.Vector3(5, 10, 7).normalize(), radius * 2);
+  const c = sun.shadow.camera;
+  c.left = c.bottom = -radius;
+  c.right = c.top = radius;
+  c.near = 0.1;
+  c.far = radius * 4;
+  c.updateProjectionMatrix();
+  renderer.shadowMap.needsUpdate = true;
+}
+
 function showMap(visible) {
   const current = maps.get(cfg.mapFile);
   maps.forEach(m => { if (m.root) m.root.visible = visible && m === current; });
   fallbackRoom.visible = visible && !!current && current.state === 'failed';
+  if (visible && current && current.root && current !== shadowedMap) {
+    shadowedMap = current;
+    fitShadows(current);
+  }
 }
 
 // ---------------- Spawn and coordinates ----------------
@@ -867,6 +907,11 @@ document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + btn.dataset.tab));
   selectTrial(Number(btn.dataset.tab));
 }));
+
+$('exposure').addEventListener('input', e => {
+  renderer.toneMappingExposure = parseFloat(e.target.value);
+  $('exposure-val').textContent = renderer.toneMappingExposure.toFixed(2);
+});
 
 function toggleControls() {
   const collapsed = $('controls').classList.toggle('collapsed');
