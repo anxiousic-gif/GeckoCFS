@@ -29,7 +29,7 @@
     display:flex; flex-direction:column; gap:10px;
     backdrop-filter:blur(8px); border:1px solid #444;
     box-shadow:0 6px 18px rgba(0,0,0,.6);
-    font-size:13px; width:340px; text-align:left;
+    font-size:13px; width:350px; text-align:left;
     max-height:84vh; overflow-y:auto;
   }
   #controls.hidden { display:none; }
@@ -64,6 +64,14 @@
   .coord-row { display:flex; gap:6px; }
   .coord-row label { flex:1; }
   .coord-row input { width:100%; }
+
+  #preview-toggle-btn {
+    background:#444 !important; border:1px solid #666 !important;
+    font-size:13px !important;
+  }
+  #preview-toggle-btn.on {
+    background:#00a060 !important; border-color:#00a060 !important;
+  }
 
   #start-btn-floating {
     position:absolute; bottom:30px; left:50%; transform:translateX(-50%);
@@ -106,9 +114,9 @@
 
 <div id="coords-display">
   <div class="title">📍 Current Position</div>
-  <div class="row"><span>X:</span><span class="val" id="cd-x">-6.00</span></div>
+  <div class="row"><span>X:</span><span class="val" id="cd-x">0.00</span></div>
   <div class="row"><span>Y:</span><span class="val" id="cd-y">1.60</span></div>
-  <div class="row"><span>Z:</span><span class="val" id="cd-z">-31.15</span></div>
+  <div class="row"><span>Z:</span><span class="val" id="cd-z">0.00</span></div>
   <div class="row"><span>Yaw:</span><span class="val" id="cd-yaw">0°</span></div>
   <div style="font-size:10px;color:#bfe0ff;margin-top:4px;">Nudge: I/K fwd/back · J/L left/right · U/O up/down</div>
 </div>
@@ -133,15 +141,16 @@
       <div class="section-sep">
         <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn (playerRig position)</div>
         <div class="coord-row">
-          <label><span>X</span><input type="text" id="t1-spawn-x" value="-6"></label>
+          <label><span>X</span><input type="text" id="t1-spawn-x" value="0"></label>
           <label><span>Y (eye height)</span><input type="text" id="t1-spawn-y" value="1.6"></label>
-          <label><span>Z</span><input type="text" id="t1-spawn-z" value="-31.15"></label>
+          <label><span>Z</span><input type="text" id="t1-spawn-z" value="0"></label>
         </div>
         <div class="coord-row" style="margin-top:6px;">
           <label><span>Rotation Y (°)</span><input type="text" id="t1-spawn-rot" value="0"></label>
           <label><span>Forward nudge (m)</span><input type="text" id="t1-spawn-fwd" value="0"></label>
         </div>
-        <div class="hint">Increase "Forward nudge" to move a bit more forward in the direction you face.</div>
+        <button id="preview-toggle-btn" style="width:100%;margin-top:6px;">👁 Preview spawn (off)</button>
+        <div class="hint">Turn Preview ON, nudge with I/K/J/L/U/O until you're facing the right way, then copy the coords here.</div>
       </div>
 
       <label><span>Stimulus scale <span id="t1-scale-val" class="value">1.75×</span></span>
@@ -181,9 +190,9 @@
       <div class="section-sep">
         <div style="font-size:12px;color:#aaa;margin-bottom:4px;">Spawn (playerRig position)</div>
         <div class="coord-row">
-          <label><span>X</span><input type="text" id="t2-spawn-x" value="-6"></label>
+          <label><span>X</span><input type="text" id="t2-spawn-x" value="0"></label>
           <label><span>Y (eye height)</span><input type="text" id="t2-spawn-y" value="1.6"></label>
-          <label><span>Z</span><input type="text" id="t2-spawn-z" value="-31.15"></label>
+          <label><span>Z</span><input type="text" id="t2-spawn-z" value="0"></label>
         </div>
         <div class="coord-row" style="margin-top:6px;">
           <label><span>Rotation Y (°)</span><input type="text" id="t2-spawn-rot" value="0"></label>
@@ -246,7 +255,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
+// ---------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------
 const LAYER_WORLD = 0, LAYER_GECKO = 1, LAYER_MASK = 2;
+
 const WALL_DISTANCE = 2.7;
 const CURTAIN_YAW = -0.05, CURTAIN_PITCH = -0.08;
 const MOVE_DEADZONE = 0.15, TURN_SPEED = 1.8;
@@ -259,12 +272,15 @@ const GECKO_TINT = new THREE.Color(0xe8e2d8);
 const GECKO_ON_SECONDS = 2.0, GECKO_OFF_SECONDS = 2.0;
 const QUESTION_SECONDS = 20, GAP_SECONDS = 15;
 
+// ---------------------------------------------------------------
+// Trial configs
+// ---------------------------------------------------------------
 function makeTrialConfig(isTrial2) {
   return {
     mapFile: isTrial2 ? './map2.glb' : './map.glb',
     targetFile: isTrial2 ? '' : './gecko.png',
     usesOverlayTarget: !isTrial2,
-    spawn: { x: -6, y: 1.6, z: -31.15, rotY: 0, forward: 0 },
+    spawn: { x: 0, y: 1.6, z: 0, rotY: 0, forward: 0 },
     scale: 1.75, opacity: 0.90, blur: 1, cutoff: 255,
     flashHz: 10, ramp: 0.75, speed: 1.5, durationMin: 20,
     maskOnLeft: true, maskOnRight: false,
@@ -273,6 +289,9 @@ function makeTrialConfig(isTrial2) {
 }
 const trialConfigs = [makeTrialConfig(false), makeTrialConfig(true)];
 
+// ---------------------------------------------------------------
+// Globals
+// ---------------------------------------------------------------
 let scene, camera, playerRig, renderer, vrButton, hud;
 let geckoGroup, maskGroup, geckoMesh, geckoMaterial;
 let maskPool = [], maskGeometry;
@@ -294,9 +313,14 @@ let geckoBlurPx = 1, geckoThreshold = 255, flashHz = 10, geckoRampSeconds = 0.75
 let walkSpeed = 1.5, trialDurationMs = 20 * 60 * 1000;
 let maskOnLeft = true, maskOnRight = false, geckoOnLeft = false, geckoOnRight = true;
 
+let previewMode = false;
+
 const keys = {};
 let bgm = null;
 
+// ================================================================
+// Init
+// ================================================================
 function init() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x222222);
@@ -310,6 +334,7 @@ function init() {
   scene.add(dir2);
   scene.add(new THREE.AmbientLight(0xffffff, 0.35));
 
+  // Player rig — camera parent
   playerRig = new THREE.Group();
   scene.add(playerRig);
 
@@ -317,8 +342,7 @@ function init() {
   camera.layers.enable(LAYER_WORLD);
   playerRig.add(camera);
 
-  applySpawnToRig(trialConfigs[0].spawn);
-
+  // Head-locked stimulus groups
   geckoGroup = new THREE.Group();
   geckoGroup.position.set(
     Math.sin(CURTAIN_YAW) * WALL_DISTANCE,
@@ -387,9 +411,14 @@ function init() {
   document.getElementById('finish-btn').addEventListener('click', onFinishSettings);
   document.getElementById('start-btn-floating').addEventListener('click', onStartTrial);
 
+  // Start at Trial 1 spawn so preview is immediately useful
+  applySpawnToRig(trialConfigs[0].spawn);
   updateCoordsDisplay();
 }
 
+// ---------------------------------------------------------------
+// Audio helpers
+// ---------------------------------------------------------------
 function startBGM() {
   if (!bgm) return;
   bgm.volume = 0.6;
@@ -403,15 +432,18 @@ function stopBGM() {
 }
 
 // ---------------------------------------------------------------
-// Rig placement — force-applied every frame in VR
+// Rig placement
 // ---------------------------------------------------------------
 function applySpawnToRig(spawn) {
+  // Rig holds world X/Z and yaw. Camera local position is (0, eyeHeight, 0).
   playerRig.position.set(spawn.x, 0, spawn.z);
   playerRig.rotation.set(0, spawn.rotY, 0);
+
   camera.position.set(0, spawn.y, 0);
   camera.rotation.set(0, 0, 0);
 
   if (spawn.forward) {
+    // Move rig along its local -Z (forward)
     const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(0, spawn.rotY, 0));
     playerRig.position.addScaledVector(fwd, spawn.forward);
   }
@@ -419,19 +451,9 @@ function applySpawnToRig(spawn) {
   updateCoordsDisplay();
 }
 
-function forceRigPosition() {
-  // Called every frame while XR active — keeps the rig where the user wants it
-  // even if the XR runtime tries to reset it.
-  const cfg = trialConfigs[currentTrialIndex];
-  if (!cfg) return;
-  // Only enforce when no manual movement is happening this frame
-  // (thumbstick input is applied after this call)
-  // We set rig position but leave rotation alone after the trial begins.
-  // If you want the spawn to always win, uncomment the next two lines:
-  // playerRig.position.set(cfg.spawn.x, 0, cfg.spawn.z);
-  // camera.position.y = cfg.spawn.y;
-}
-
+// ---------------------------------------------------------------
+// Coordinate readout
+// ---------------------------------------------------------------
 function updateCoordsDisplay() {
   const xEl = document.getElementById('cd-x');
   const yEl = document.getElementById('cd-y');
@@ -439,9 +461,10 @@ function updateCoordsDisplay() {
   const yawEl = document.getElementById('cd-yaw');
   if (!xEl || !playerRig) return;
 
-  const cx = playerRig.position.x;
+  // World eye position = rig + local camera offset
+  const cx = playerRig.position.x + camera.position.x;
   const cy = playerRig.position.y + camera.position.y;
-  const cz = playerRig.position.z;
+  const cz = playerRig.position.z + camera.position.z;
 
   xEl.textContent = cx.toFixed(2);
   yEl.textContent = cy.toFixed(2);
@@ -451,6 +474,9 @@ function updateCoordsDisplay() {
   yawEl.textContent = deg.toFixed(0) + '°';
 }
 
+// ---------------------------------------------------------------
+// Keyboard: nudge rig + desktop move
+// ---------------------------------------------------------------
 function onKeyDown(e) {
   const k = e.key.toLowerCase();
   keys[k] = true;
@@ -460,6 +486,7 @@ function onKeyDown(e) {
   const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
   const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
   let nudged = false;
+
   if (k === 'i') { playerRig.position.addScaledVector(fwd, step); nudged = true; }
   if (k === 'k') { playerRig.position.addScaledVector(fwd, -step); nudged = true; }
   if (k === 'j') { playerRig.position.addScaledVector(right, -step); nudged = true; }
@@ -469,13 +496,17 @@ function onKeyDown(e) {
 
   if (nudged) {
     updateCoordsDisplay();
-    setHud('Nudged. Rig = (' +
+    setHud('Rig = (' +
       playerRig.position.x.toFixed(2) + ', ' +
       playerRig.position.y.toFixed(2) + ', ' +
-      playerRig.position.z.toFixed(2) + ')');
+      playerRig.position.z.toFixed(2) + ')  yaw=' +
+      (playerRig.rotation.y * 180 / Math.PI).toFixed(0) + '°');
   }
 }
 
+// ---------------------------------------------------------------
+// Tabs
+// ---------------------------------------------------------------
 function setupTabs() {
   const tabs = document.querySelectorAll('.tab-btn');
   const panels = document.querySelectorAll('.tab-panel');
@@ -487,12 +518,14 @@ function setupTabs() {
       btn.classList.add('active');
       document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
       const idx = parseInt(btn.dataset.tab, 10) - 1;
-      currentTrialIndex = idx;
       applySpawnToRig(trialConfigs[idx].spawn);
     });
   });
 }
 
+// ---------------------------------------------------------------
+// Controls
+// ---------------------------------------------------------------
 function bindRange(id, setter, fmt) {
   const el = document.getElementById(id);
   const valEl = document.getElementById(id + '-val');
@@ -522,7 +555,9 @@ function bindSpawn(prefix, cfg) {
     cfg.spawn.z = parseFloat(zEl.value) || 0;
     cfg.spawn.rotY = (parseFloat(rEl.value) || 0) * Math.PI / 180;
     cfg.spawn.forward = parseFloat(fEl.value) || 0;
-    applySpawnToRig(cfg.spawn);
+    if (currentTrialIndex === trialConfigs.indexOf(cfg)) {
+      applySpawnToRig(cfg.spawn);
+    }
   };
   xEl.addEventListener('input', apply);
   yEl.addEventListener('input', apply);
@@ -573,6 +608,18 @@ function setupControls() {
   bindCheckbox('t2-mask-left',   v => t2.maskOnLeft = v);
   bindCheckbox('t2-mask-right',  v => t2.maskOnRight = v);
 
+  // Preview toggle
+  const pvBtn = document.getElementById('preview-toggle-btn');
+  pvBtn.addEventListener('click', () => {
+    previewMode = !previewMode;
+    pvBtn.classList.toggle('on', previewMode);
+    pvBtn.textContent = previewMode ? '👁 Preview spawn (ON — nudge with I/K/J/L)' : '👁 Preview spawn (off)';
+    if (previewMode) {
+      // Snap rig to current trial's spawn so you see it immediately
+      applySpawnToRig(trialConfigs[currentTrialIndex].spawn);
+    }
+  });
+
   document.getElementById('controls-toggle').addEventListener('click', () => {
     const c = document.getElementById('controls');
     c.classList.toggle('collapsed');
@@ -589,9 +636,20 @@ function setupControls() {
   });
 }
 
+// ---------------------------------------------------------------
+// Finish / Start
+// ---------------------------------------------------------------
 function onFinishSettings() {
   if (settingsLocked) return;
   settingsLocked = true;
+
+  // Copy current rig transform back into current trial's spawn so nudges are saved
+  const cfg = trialConfigs[currentTrialIndex];
+  cfg.spawn.x = playerRig.position.x;
+  cfg.spawn.z = playerRig.position.z;
+  cfg.spawn.rotY = playerRig.rotation.y;
+  cfg.spawn.y = camera.position.y;
+
   document.getElementById('controls').classList.add('hidden');
   const sb = document.getElementById('start-btn-floating');
   sb.style.display = 'inline-block';
@@ -642,6 +700,9 @@ function applyTrialConfig(cfg, onReady) {
   });
 }
 
+// ---------------------------------------------------------------
+// Map loading
+// ---------------------------------------------------------------
 function loadMap(url, onReady) {
   const loader = new GLTFLoader();
   loader.load(url, (gltf) => {
@@ -692,6 +753,9 @@ function disposeObject(obj) {
   });
 }
 
+// ---------------------------------------------------------------
+// Target (overlay) loading
+// ---------------------------------------------------------------
 function loadTargetForTrial(cfg, onReady) {
   if (!cfg.usesOverlayTarget) {
     geckoMesh.visible = false;
@@ -795,6 +859,9 @@ function makeFallbackGeckoTexture() {
   return blurCanvasToTexture(c, geckoBlurPx);
 }
 
+// ---------------------------------------------------------------
+// Mondrian
+// ---------------------------------------------------------------
 const MONDRIAN_COLORS = [
   { color: new THREE.Color(0xffffff), weight: 0.40 },
   { color: new THREE.Color(0x000000), weight: 0.22 },
@@ -869,6 +936,9 @@ function pickMondrianColor(target) {
   target.copy(MONDRIAN_COLORS[0].color);
 }
 
+// ---------------------------------------------------------------
+// XR
+// ---------------------------------------------------------------
 function onEnterVR() {
   if (!('xr' in navigator)) return;
   startBGM();
@@ -882,9 +952,6 @@ function onXRSessionStart() {
   lastFrameTime = 0;
   flashAccumulator = 0;
   lastLayerSignature = '';
-  // Force the spawn onto the rig NOW (after XR starts)
-  const cfg = trialConfigs[currentTrialIndex];
-  applySpawnToRig(cfg.spawn);
   setHud('XR active.');
 }
 
@@ -920,6 +987,9 @@ function ensureXRLayers() {
   if (sig !== lastLayerSignature) lastLayerSignature = sig;
 }
 
+// ---------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------
 function processXRInput(delta) {
   let walkX = 0, walkY = 0, turn = 0;
 
@@ -968,6 +1038,9 @@ function processXRInput(delta) {
   }
 }
 
+// ---------------------------------------------------------------
+// Render loop
+// ---------------------------------------------------------------
 function render(time) {
   if (lastFrameTime === 0) lastFrameTime = time;
   const deltaMs = Math.min(time - lastFrameTime, 100);
@@ -1001,11 +1074,6 @@ function render(time) {
   }
 
   processXRInput(deltaSec);
-
-  // Force camera local Y every frame so headset height stays consistent
-  if (renderer.xr.isPresenting) {
-    camera.position.y = trialConfigs[currentTrialIndex].spawn.y;
-  }
 
   if (renderer.xr.isPresenting) {
     ensureXRLayers();
@@ -1080,6 +1148,9 @@ function setHud(msg) {
   console.log('[CFS] ' + msg);
 }
 
+// ---------------------------------------------------------------
+// Trial UI
+// ---------------------------------------------------------------
 function showQuestionUI(title, question, options) {
   const el = document.getElementById('trial-ui');
   el.style.display = 'block';
@@ -1127,6 +1198,9 @@ function hideTrialUI() {
   el.style.display = 'none';
 }
 
+// ================================================================
+// Start
+// ================================================================
 init();
 </script>
 </body>
