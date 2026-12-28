@@ -78,10 +78,6 @@
   <div id="controls-body">
     <label><span>Exposure (both trials) <span id="exposure-val" class="value">1.00</span></span>
       <input type="range" id="exposure" min="0.3" max="2" step="0.05" value="1"></label>
-    <label><span>Walking shake (both trials) <span id="shake-val" class="value">100%</span></span>
-      <input type="range" id="shake" min="0" max="2" step="0.1" value="1"></label>
-    <label><span>Footstep volume <span id="step-val" class="value">25%</span></span>
-      <input type="range" id="step-vol" min="0" max="1" step="0.05" value="0.25"></label>
     <div class="tabs">
       <button class="tab-btn active" data-tab="0">Trial 1</button>
       <button class="tab-btn" data-tab="1">Trial 2</button>
@@ -111,7 +107,7 @@
       <label><span>Flash rate <span id="t1-flash-val" class="value"></span></span>
         <input type="range" id="t1-flash" min="1" max="20" step="1" value="10"></label>
       <label><span>Gecko ramp <span id="t1-ramp-val" class="value"></span></span>
-        <input type="range" id="t1-ramp" min="0" max="1" step="0.05" value="0"></label>
+        <input type="range" id="t1-ramp" min="0" max="1" step="0.05" value="0.75"></label>
       <label><span>Walk speed <span id="t1-speed-val" class="value"></span></span>
         <input type="range" id="t1-speed" min="0.2" max="5" step="0.1" value="0.7"></label>
       <label><span>Trial duration <span id="t1-duration-val" class="value"></span></span>
@@ -171,14 +167,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 // ---------------- Constants ----------------
-const XR_QUALITY = 1.0;
+const XR_QUALITY = 1.0;   // 1.0 = headset native resolution. Try 0.8 if it stutters.
 const LAYER_WORLD = 0, LAYER_GECKO = 1, LAYER_MASK = 2;
 const WALL_DISTANCE = 2.7, CURTAIN_YAW = -0.05, CURTAIN_PITCH = -0.08;
 const MOVE_DEADZONE = 0.15, TURN_SPEED = 1.8;
@@ -190,19 +181,13 @@ const Q1_OPTIONS = ['Yes', 'No'];
 const Q2_OPTIONS = ['A dog', 'A gecko', 'A tree', 'Others', "I didn't see anything"];
 const LIBS = 'https://unpkg.com/three@0.160.0/examples/jsm/libs/';
 
-const PLAYER_RADIUS = 0.30;
-const PLAYER_HEIGHT = 1.7;
-const WALL_MIN_HEIGHT = 1.2;     // only meshes at least this tall count as walls
-const WALL_MIN_THICKNESS = 0.05; // wall must be thicker than this in the thin axis
-const WALL_MAX_THICKNESS = 1.0;  // wall must be thinner than this in the thin axis
-
 // ---------------- State ----------------
 function makeTrialConfig(mapFile, targetFile) {
   return {
     mapFile, targetFile,
     spawn: { x: 0, y: 1.6, z: -1.37, rotY: 0, forward: 0 },
     scale: 1.75, opacity: 0.9, blur: 1, cutoff: 255,
-    flashHz: 10, ramp: 0, speed: 0.7, durationMin: 20,
+    flashHz: 10, ramp: 0.75, speed: 0.7, durationMin: 20,
     maskOnLeft: true, maskOnRight: false, geckoOnLeft: false, geckoOnRight: true
   };
 }
@@ -210,7 +195,7 @@ const trials = [makeTrialConfig('./map.glb', './gecko.png'), makeTrialConfig('./
 
 let trialIndex = 0;
 let cfg = trials[0];
-let trialState = 'idle';
+let trialState = 'idle';        // idle | running | q1 | q2 | gap | done
 let participantView = false;
 let entering = false;
 let stateTimer = 0, trialElapsed = 0, selected = -1;
@@ -223,6 +208,7 @@ let statusMessage = '';
 const $ = id => document.getElementById(id);
 const bgm = $('bgm');
 
+// ---------------- Status ----------------
 function updateHud() {
   $('hud').textContent = 'Status: ' + statusMessage +
     '\nMap 1: ' + assetStatus.map1 + '\nMap 2: ' + assetStatus.map2 +
@@ -232,94 +218,40 @@ function setStatus(msg) { statusMessage = msg; updateHud(); console.log('[CFS] '
 
 // ---------------- Scene ----------------
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1a1a1a);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.35));
-const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
+scene.background = new THREE.Color(0x222222);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.3));
+const sun = new THREE.DirectionalLight(0xffffff, 2.0);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
-sun.shadow.bias = -0.00015;
-sun.shadow.normalBias = 0.025;
-sun.shadow.radius = 2;
+sun.shadow.bias = -0.0002;
+sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
 
 const playerRig = new THREE.Group();
 scene.add(playerRig);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 500);
-const bobRig = new THREE.Group();
-playerRig.add(bobRig);
-bobRig.add(camera);
+playerRig.add(camera);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(devicePixelRatio);
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
-renderer.xr.setFoveation(0);
+renderer.xr.setFoveation(0);    // no blurry periphery
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.autoUpdate = false;   // map and sun are static, so render shadows once per map
 
+// Environment map, generated in code (no HDR file needed)
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
 pmrem.dispose();
 document.body.appendChild(renderer.domElement);
 const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 
-// ---------------- Post-processing ----------------
-const composer = new EffectComposer(renderer);
-composer.setPixelRatio(devicePixelRatio);
-composer.setSize(innerWidth, innerHeight);
-
-const renderPass = new RenderPass(scene, camera);
-composer.addPass(renderPass);
-
-const ssaoPass = new SSAOPass(scene, camera, innerWidth, innerHeight);
-ssaoPass.kernelRadius = 1.2;
-ssaoPass.minDistance = 0.002;
-ssaoPass.maxDistance = 0.15;
-ssaoPass.output = SSAOPass.OUTPUT.Default;
-composer.addPass(ssaoPass);
-
-const VignetteGrainShader = {
-  uniforms: {
-    tDiffuse: { value: null },
-    vignetteStrength: { value: 0.35 },
-    grainStrength: { value: 0.025 },
-    time: { value: 0 }
-  },
-  vertexShader: `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: `
-    uniform sampler2D tDiffuse;
-    uniform float vignetteStrength;
-    uniform float grainStrength;
-    uniform float time;
-    varying vec2 vUv;
-    void main() {
-      vec4 c = texture2D(tDiffuse, vUv);
-      vec2 p = vUv - 0.5;
-      float v = 1.0 - dot(p, p) * vignetteStrength;
-      c.rgb *= v;
-      float n = fract(sin(dot(vUv * (time + 1.0), vec2(12.9898, 78.233))) * 43758.5453);
-      c.rgb += (n - 0.5) * grainStrength;
-      gl_FragColor = c;
-    }
-  `
-};
-const vignetteGrainPass = new ShaderPass(VignetteGrainShader);
-composer.addPass(vignetteGrainPass);
-
-const outputPass = new OutputPass();
-composer.addPass(outputPass);
-
-// ---------------- Stimuli ----------------
+// ---------------- Stimuli (head-locked) ----------------
 const curtainPos = new THREE.Vector3(Math.sin(CURTAIN_YAW) * WALL_DISTANCE,
   CURTAIN_PITCH * WALL_DISTANCE, -Math.cos(CURTAIN_YAW) * WALL_DISTANCE);
 
@@ -334,6 +266,7 @@ geckoMesh.renderOrder = 10;
 geckoMesh.frustumCulled = false;
 camera.add(geckoMesh);
 
+// One instanced mesh = 1 draw call instead of up to 150
 const mask = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
   new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, depthTest: false, depthWrite: false, toneMapped: false }),
   RECTS_MAX);
@@ -451,13 +384,13 @@ function buildGeckoTexture() {
   geckoMaterial.needsUpdate = true;
 }
 
-// ---------------- Maps ----------------
+// ---------------- Maps (each loaded once, then shown/hidden) ----------------
 const gltfLoader = new GLTFLoader()
   .setDRACOLoader(new DRACOLoader().setDecoderPath(LIBS + 'draco/'))
   .setKTX2Loader(new KTX2Loader().setTranscoderPath(LIBS + 'basis/').detectSupport(renderer))
   .setMeshoptDecoder(MeshoptDecoder);
 
-const maps = new Map();
+const maps = new Map();   // url -> { state, root, note }
 
 const fallbackRoom = new THREE.Mesh(new THREE.BoxGeometry(20, 6, 20),
   new THREE.MeshBasicMaterial({ color: 0x334455, side: THREE.BackSide }));
@@ -472,6 +405,7 @@ function refreshMapStatus() {
   updateHud();
 }
 
+// Only combine opaque, unparented hall pieces. Doors, glass and the rig stay separate.
 function batchHall(root) {
   if (!root.getObjectByName('Door_B_Hinge') || !root.getObjectByName('Door_A_Hinge')) return;
   const bins = new Map();
@@ -499,6 +433,7 @@ function batchHall(root) {
   }
 }
 
+// World-space animal only. The trial's eye-specific PNG and mask stay head-locked.
 function bindWallGecko(entry, clips) {
   const anchor = entry.root.getObjectByName('B_Wall_Gecko');
   if (!anchor) return;
@@ -519,7 +454,7 @@ function bindWallGecko(entry, clips) {
   }
   anchor.traverse(o => {
     if (!o.isMesh) return;
-    o.castShadow = false;
+    o.castShadow = false; // do not bake an animated outline into the static hall shadow
     if (o.isSkinnedMesh) {
       o.material.side = THREE.FrontSide;
       if (o.material.roughnessMap) o.material.roughnessMap.anisotropy = Math.min(4, MAX_ANISO);
@@ -529,146 +464,44 @@ function bindWallGecko(entry, clips) {
   entry.advanceGecko = seconds => {
     mixer.update(seconds);
     if (!shade?.map) return;
+    // 10 s of projected soft contact, 15 samples/s, grouped into ten columns.
     const frame = Math.round(body.time * 150 / idle.duration) % 150;
     shade.map.offset.set((frame % 10) / 10, Math.floor(frame / 10) / 15);
   };
 }
 
-// ---------------- PBR material upgrade ----------------
-function upgradeMaterials(root) {
-  root.traverse(o => {
-    if (!o.isMesh) return;
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    mats.forEach(m => {
-      if (!m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial) return;
-      if (m.map) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = MAX_ANISO; }
-      if (m.emissiveMap) { m.emissiveMap.colorSpace = THREE.SRGBColorSpace; m.emissiveMap.anisotropy = MAX_ANISO; }
-      if (m.normalMap) m.normalMap.anisotropy = MAX_ANISO;
-      if (m.roughnessMap) m.roughnessMap.anisotropy = MAX_ANISO;
-      if (m.metalnessMap) m.metalnessMap.anisotropy = MAX_ANISO;
-      if (m.aoMap) m.aoMap.anisotropy = MAX_ANISO;
-      if (m.roughness === undefined || m.roughness === 1) m.roughness = 0.75;
-      if (m.metalness === undefined) m.metalness = 0.0;
-      m.envMapIntensity = 0.85;
-      if (m.normalMap && m.normalScale) m.normalScale.set(1.0, 1.0);
-      m.needsUpdate = true;
-    });
-    o.receiveShadow = true;
-    o.castShadow = ![].concat(o.material).some(m => m.transparent);
-    o.frustumCulled = !o.isSkinnedMesh && !o.morphTargetInfluences;
-  });
-}
-
-// ---------------- Collision (walls only, gentle clamp) ----------------
-const _sizeVec = new THREE.Vector3();
-
-// A wall is tall, and thin in exactly one horizontal axis.
-function buildWallColliders(root) {
-  const walls = [];
-  root.updateMatrixWorld(true);
-  root.traverse(o => {
-    if (!o.isMesh || o.isSkinnedMesh) return;
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    if (mats.some(m => m.transparent)) return;
-
-    const box = new THREE.Box3().setFromObject(o);
-    box.getSize(_sizeVec);
-    const sx = _sizeVec.x, sy = _sizeVec.y, sz = _sizeVec.z;
-
-    // Must be tall enough to block the player
-    if (sy < WALL_MIN_HEIGHT) return;
-    // Must be thin in one horizontal axis and long in the other
-    const thinX = sx < WALL_MAX_THICKNESS && sz > WALL_MAX_THICKNESS;
-    const thinZ = sz < WALL_MAX_THICKNESS && sx > WALL_MAX_THICKNESS;
-    if (!thinX && !thinZ) return;
-    // Thickness sanity
-    if ((thinX && sx < WALL_MIN_THICKNESS) || (thinZ && sz < WALL_MIN_THICKNESS)) return;
-    // Must overlap the player's height range (don't block on high beams)
-    if (box.min.y > PLAYER_HEIGHT || box.max.y < 0.1) return;
-
-    walls.push({ box, thinX, thinZ });
-  });
-  return walls;
-}
-
-// Move the player, but only clamp against wall faces. Never teleport.
-function moveWithCollision(dx, dz) {
-  const entry = maps.get(cfg.mapFile);
-  const walls = entry?.walls;
-  if (!walls || walls.length === 0) {
-    playerRig.position.x += dx;
-    playerRig.position.z += dz;
-    return;
-  }
-
-  const px = playerRig.position.x + dx;
-  const pz = playerRig.position.z + dz;
-  let nx = px, nz = pz;
-
-  for (const w of walls) {
-    const b = w.box;
-    // Quick reject: if player isn't near this wall's Y range, skip
-    if (b.min.y > PLAYER_HEIGHT || b.max.y < 0.0) continue;
-
-    // Player's X range and Z range
-    const pMinX = nx - PLAYER_RADIUS, pMaxX = nx + PLAYER_RADIUS;
-    const pMinZ = nz - PLAYER_RADIUS, pMaxZ = nz + PLAYER_RADIUS;
-
-    // Overlap test (strict: touching is allowed)
-    if (pMaxX <= b.min.x || pMinX >= b.max.x) continue;
-    if (pMaxZ <= b.min.z || pMinZ >= b.max.z) continue;
-
-    // Overlap! Resolve along the wall's thin axis only.
-    if (w.thinX) {
-      // Wall runs along Z, thin in X. Push player out along X.
-      if (playerRig.position.x <= (b.min.x + b.max.x) * 0.5) {
-        nx = b.min.x - PLAYER_RADIUS;
-      } else {
-        nx = b.max.x + PLAYER_RADIUS;
-      }
-    } else if (w.thinZ) {
-      // Wall runs along X, thin in Z. Push player out along Z.
-      if (playerRig.position.z <= (b.min.z + b.max.z) * 0.5) {
-        nz = b.min.z - PLAYER_RADIUS;
-      } else {
-        nz = b.max.z + PLAYER_RADIUS;
-      }
-    }
-  }
-
-  // Only apply if we actually moved a reasonable distance (avoid huge jumps)
-  const stepX = nx - playerRig.position.x;
-  const stepZ = nz - playerRig.position.z;
-  if (Math.abs(stepX) < 2 && Math.abs(stepZ) < 2) {
-    playerRig.position.x = nx;
-    playerRig.position.z = nz;
-  } else {
-    // Fallback: don't move at all this frame (prevents pop-out)
-    // (the player was already inside a wall somehow)
-  }
-}
 
 function loadMap(url) {
   const existing = maps.get(url);
   if (existing && existing.state !== 'failed') { refreshMapStatus(); return; }
-  const entry = { state: 'loading', root: null, note: 'loading…', walls: [] };
+  const entry = { state: 'loading', root: null, note: 'loading…' };
   maps.set(url, entry);
   refreshMapStatus();
 
   gltfLoader.load(url, gltf => {
     entry.root = gltf.scene;
     entry.root.visible = false;
-    upgradeMaterials(entry.root);
+    entry.root.traverse(o => {
+      if (!o.isMesh) return;
+      o.frustumCulled = !o.isSkinnedMesh && !o.morphTargetInfluences;
+      o.castShadow = ![].concat(o.material).some(m => m.transparent);   // glass casts no shadow
+      o.receiveShadow = true;
+      [].concat(o.material).forEach(m => {
+        m.side = THREE.DoubleSide;
+        if (m.map) m.map.anisotropy = MAX_ANISO;
+        m.needsUpdate = true;
+      });
+    });
     batchHall(entry.root);
     bindWallGecko(entry, gltf.animations);
     scene.add(entry.root);
-    entry.walls = buildWallColliders(entry.root);
     const box = new THREE.Box3().setFromObject(entry.root);
     const size = box.getSize(new THREE.Vector3());
     entry.state = 'ok';
     entry.box = box;
     entry.note = 'OK, size ' + size.x.toFixed(1) + ' × ' + size.y.toFixed(1) + ' × ' + size.z.toFixed(1) +
-      ' m, walls ' + entry.walls.length;
+      ' m, X ' + box.min.x.toFixed(1) + ' to ' + box.max.x.toFixed(1) +
+      ', Z ' + box.min.z.toFixed(1) + ' to ' + box.max.z.toFixed(1);
     refreshMapStatus();
     drawPanel();
   }, ev => {
@@ -685,6 +518,7 @@ function loadMap(url) {
 
 let shadowedMap = null;
 
+// Fit the sun's shadow area to the map being shown, then render the shadows once
 function fitShadows(entry) {
   const center = entry.box.getCenter(new THREE.Vector3());
   const radius = entry.box.getSize(new THREE.Vector3()).length() / 2;
@@ -709,7 +543,7 @@ function showMap(visible) {
   }
 }
 
-// ---------------- Spawn ----------------
+// ---------------- Spawn and coordinates ----------------
 function applySpawn(spawn) {
   playerRig.position.set(spawn.x, 0, spawn.z);
   playerRig.rotation.set(0, spawn.rotY, 0);
@@ -735,6 +569,7 @@ function updateCoords() {
   $('cd-yaw').textContent = deg.toFixed(0) + '°';
 }
 
+// Keep wherever the researcher nudged to as this trial's spawn point
 function captureSpawn() {
   const s = cfg.spawn, p = 't' + (trialIndex + 1) + '-spawn-';
   s.x = playerRig.position.x;
@@ -835,7 +670,7 @@ function placePanel() {
   panel.rotation.set(0, yaw, 0);
 }
 
-// ---------------- Pointing ----------------
+// ---------------- Pointing and clicking ----------------
 const raycaster = new THREE.Raycaster();
 
 function clickRay() {
@@ -933,9 +768,8 @@ function prepareParticipantView() {
 }
 
 function playAudio() {
-  startStepAudio();
   if (trialState === 'done') return;
-  bgm.volume = 0.25;
+  bgm.volume = 0.6;
   bgm.play().catch(err => { assetStatus.audio = 'blocked: ' + err.message; updateHud(); });
 }
 
@@ -946,6 +780,7 @@ async function enterParticipantView() {
   entering = true;
   try {
     if (xrSupported) {
+      // requestSession and audio must both start directly from this click
       const request = navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
       playAudio();
       const session = await request;
@@ -983,137 +818,6 @@ function leaveParticipantView() {
 }
 renderer.xr.addEventListener('sessionend', leaveParticipantView);
 
-// ---------------- Walking shake and footsteps ----------------
-const STEP_LENGTH = 0.55;
-const BOB_UP = 0.028, BOB_SIDE = 0.012;
-let moving = false, walkPhase = 0.5, walkWeight = 0, walkClock = 0;
-let stepScale = 1, stepRate = 1, leftFoot = true;
-let shakeAmount = 1, stepVolume = 0.25;
-let audioCtx = null, noiseBuffer = null, stepBus = null;
-
-function startStepAudio() {
-  if (!audioCtx) {
-    audioCtx = new AudioContext();
-    noiseBuffer = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
-    const d = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-
-    stepBus = audioCtx.createGain();
-    stepBus.gain.value = 1.0;
-    const lp = audioCtx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 3800;
-    lp.Q.value = 0.4;
-    const comp = audioCtx.createDynamicsCompressor();
-    comp.threshold.value = -18;
-    comp.knee.value = 12;
-    comp.ratio.value = 3;
-    comp.attack.value = 0.003;
-    comp.release.value = 0.12;
-    stepBus.connect(lp).connect(comp).connect(audioCtx.destination);
-  }
-  audioCtx.resume();
-}
-
-// Lighter footstep: higher pitched thump, less deep sub-bass, softer heel emphasis.
-function playStep() {
-  if (!audioCtx || stepVolume <= 0) return;
-  const t = audioCtx.currentTime;
-  const heavy = 0.15 + Math.random() * 0.25;
-  const vel = stepVolume * (0.75 + Math.random() * 0.35);
-  const pan = leftFoot ? -0.18 : 0.18;
-  const panNode = audioCtx.createStereoPanner();
-  panNode.pan.value = pan;
-  panNode.connect(stepBus);
-
-  // Impact transient
-  {
-    const src = audioCtx.createBufferSource();
-    src.buffer = noiseBuffer;
-    const bp = audioCtx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 2200 * (0.9 + Math.random() * 0.25);
-    bp.Q.value = 0.9;
-    const g = audioCtx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vel * 0.55, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
-    src.connect(bp).connect(g).connect(panNode);
-    src.start(t, Math.random() * 0.4);
-    src.stop(t + 0.07);
-  }
-  // Body resonance: higher pitch, much lower level, shorter
-  {
-    const osc = audioCtx.createOscillator();
-    osc.type = 'sine';
-    const f0 = 160 * (0.9 + Math.random() * 0.2);
-    osc.frequency.setValueAtTime(f0 * 1.12, t);
-    osc.frequency.exponentialRampToValueAtTime(f0 * 0.8, t + 0.08);
-    const g = audioCtx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vel * (0.12 + heavy * 0.18), t + 0.005);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
-    osc.connect(g).connect(panNode);
-    osc.start(t);
-    osc.stop(t + 0.13);
-  }
-  // Soft scuff
-  {
-    const src = audioCtx.createBufferSource();
-    src.buffer = noiseBuffer;
-    const bp = audioCtx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 3000 * (0.85 + Math.random() * 0.3);
-    bp.Q.value = 0.6;
-    const g = audioCtx.createGain();
-    const tt = t + 0.010;
-    g.gain.setValueAtTime(0.0001, tt);
-    g.gain.exponentialRampToValueAtTime(vel * (0.08 + (1 - heavy) * 0.10), tt + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.08);
-    src.connect(bp).connect(g).connect(panNode);
-    src.start(tt, Math.random() * 0.5);
-    src.stop(tt + 0.10);
-  }
-}
-
-function wobble(t, seed) {
-  return 0.6 * Math.sin(t * 7.3 + seed) + 0.4 * Math.sin(t * 13.1 + seed * 2.7);
-}
-
-function updateWalkEffects(dt, walking) {
-  walkWeight += ((walking ? 1 : 0) - walkWeight) * Math.min(1, dt * 6);
-  if (walking) {
-    walkClock += dt;
-    const before = Math.floor(walkPhase);
-    walkPhase += dt * cfg.speed / STEP_LENGTH * stepRate;
-    if (Math.floor(walkPhase) > before) {
-      leftFoot = !leftFoot;
-      playStep();
-      stepScale = 0.85 + Math.random() * 0.3;
-      stepRate = 0.95 + Math.random() * 0.1;
-    }
-  } else if (walkWeight < 0.01) {
-    walkPhase = 0.5;
-    walkWeight = 0;
-  }
-  const a = shakeAmount * walkWeight;
-  const inStep = walkPhase - Math.floor(walkPhase);
-  const up = a * stepScale * (BOB_UP * (Math.sin(Math.PI * inStep) - 0.64)
-    + 0.002 * wobble(walkClock, 1));
-  const side = a * (BOB_SIDE * Math.sin(Math.PI * walkPhase) + 0.0015 * wobble(walkClock, 4));
-  const yaw = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y;
-  bobRig.position.set(Math.cos(yaw) * side, up, -Math.sin(yaw) * side);
-}
-
-$('shake').addEventListener('input', e => {
-  shakeAmount = parseFloat(e.target.value);
-  $('shake-val').textContent = Math.round(shakeAmount * 100) + '%';
-});
-$('step-vol').addEventListener('input', e => {
-  stepVolume = parseFloat(e.target.value);
-  $('step-val').textContent = Math.round(stepVolume * 100) + '%';
-});
-
 // ---------------- Movement ----------------
 function stick(gamepad) {
   const a = gamepad.axes;
@@ -1125,6 +829,8 @@ function stick(gamepad) {
 function processMovement(dt) {
   let x = 0, y = 0, turn = 0;
   if (renderer.xr.isPresenting) {
+    // No stick turning in VR: the participant turns with their head.
+    // Either stick walks (left takes priority).
     let right = { x: 0, y: 0 };
     for (const src of renderer.xr.getSession().inputSources) {
       if (!src.gamepad) continue;
@@ -1144,14 +850,14 @@ function processMovement(dt) {
 
   playerRig.rotation.y -= turn * TURN_SPEED * dt;
   if (x || y) {
+    // Walk relative to where the head is facing
     const headYaw = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y;
     const yaw = playerRig.rotation.y + headYaw;
     const move = new THREE.Vector3(
       Math.sin(yaw) * y + Math.cos(yaw) * x, 0,
       Math.cos(yaw) * y - Math.sin(yaw) * x);
     move.normalize().multiplyScalar(cfg.speed * dt);
-    moveWithCollision(move.x, move.z);
-    moving = true;
+    playerRig.position.add(move);
   }
   updateCoords();
 }
@@ -1163,11 +869,10 @@ function render(time) {
   const inVR = renderer.xr.isPresenting;
   const running = trialState === 'running';
   const showWorld = running || trialState === 'idle';
+  // In participant view, stimuli only run during a trial
   const stimuli = participantView ? running : showWorld;
 
-  moving = false;
   processMovement(dtMs / 1000);
-  updateWalkEffects(dtMs / 1000, moving && showWorld);
   showMap(showWorld);
   if (showWorld) maps.get(cfg.mapFile)?.advanceGecko?.(dtMs / 1000);
 
@@ -1217,14 +922,7 @@ function render(time) {
         });
     }
   }
-
-  vignetteGrainPass.uniforms.time.value = time * 0.001;
-
-  if (inVR) {
-    renderer.render(scene, camera);
-  } else {
-    composer.render();
-  }
+  renderer.render(scene, camera);
 }
 
 // ---------------- Controls ----------------
@@ -1292,7 +990,7 @@ function toggleControls() {
 $('controls-toggle').addEventListener('click', toggleControls);
 
 addEventListener('keydown', e => {
-  if (e.target.matches('input[type="text"]')) return;
+  if (e.target.matches('input[type="text"]')) return;   // typing must not move the player
   if (e.key === 'Escape' && !renderer.xr.isPresenting) { leaveParticipantView(); return; }
   const k = e.key.toLowerCase();
   keys[k] = true;
@@ -1301,9 +999,8 @@ addEventListener('keydown', e => {
   if ('ijkluo'.includes(k) && k.length === 1) {
     const yaw = playerRig.rotation.y, s = 0.25;
     const f = (k === 'i') - (k === 'k'), r = (k === 'l') - (k === 'j');
-    const dx = (-Math.sin(yaw) * f + Math.cos(yaw) * r) * s;
-    const dz = (-Math.cos(yaw) * f - Math.sin(yaw) * r) * s;
-    moveWithCollision(dx, dz);
+    playerRig.position.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * s;
+    playerRig.position.z += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * s;
     playerRig.position.y += ((k === 'u') - (k === 'o')) * s;
     updateCoords();
   }
@@ -1315,8 +1012,6 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  composer.setSize(innerWidth, innerHeight);
-  ssaoPass.setSize(innerWidth, innerHeight);
 });
 
 // ---------------- Answers ----------------
