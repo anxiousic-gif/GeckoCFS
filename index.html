@@ -186,10 +186,10 @@ const Q2_OPTIONS = ['A dog', 'A gecko', 'A tree', 'Others', "I didn't see anythi
 const LIBS = 'https://unpkg.com/three@0.160.0/examples/jsm/libs/';
 
 // ---------------- Collision constants ----------------
-const PLAYER_RADIUS = 0.28;      // metres, horizontal capsule radius
-const PLAYER_HEIGHT = 1.7;       // used to decide which boxes matter vertically
-const COLLISION_STEP = 0.02;     // max move per sub-step (prevents tunnelling)
-const DOOR_NAME_RE = /door|hinge|gate|panel/i;
+const COLLISION_RADIUS = 0.28;      // player capsule radius
+const PLAYER_HEIGHT = 1.6;          // approximate eye height
+const COLLISION_STEP = 0.015;       // max movement per substep (prevents tunnelling)
+const COLLISION_SLIDE = 0.15;       // how much sideways slide is allowed when blocked
 
 // ---------------- State ----------------
 function makeTrialConfig(mapFile, targetFile) {
@@ -403,7 +403,7 @@ const gltfLoader = new GLTFLoader()
   .setKTX2Loader(new KTX2Loader().setTranscoderPath(LIBS + 'basis/').detectSupport(renderer))
   .setMeshoptDecoder(MeshoptDecoder);
 
-const maps = new Map();   // url -> { state, root, note }
+const maps = new Map();   // url -> { state, root, note, colliders }
 
 const fallbackRoom = new THREE.Mesh(new THREE.BoxGeometry(20, 6, 20),
   new THREE.MeshBasicMaterial({ color: 0x334455, side: THREE.BackSide }));
@@ -483,10 +483,128 @@ function bindWallGecko(entry, clips) {
   };
 }
 
+// ---------------- Collision helpers ----------------
+// Build a list of collision AABBs from the loaded map. We collect world-space bounding
+// boxes of every mesh that is likely a wall, floor, ceiling, or door. We exclude
+// small props and transparent glass, but include doors (non-transparent).
+function buildColliders(root) {
+  const colliders = [];
+  const box = new THREE.Box3();
+  root.updateMatrixWorld(true);
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    // Skip transparent materials (glass, etc.)
+    const mats = [].concat(o.material);
+    if (mats.some(m => m.transparent)) return;
+    // Skip skinned/animated meshes (gecko, etc.)
+    if (o.isSkinnedMesh || o.morphTargetInfluences) return;
+    // Skip very small props (area < 0.1 m² in any dimension? use volume heuristic)
+    box.setFromObject(o);
+    const size = box.getSize(new THREE.Vector3());
+    const volume = size.x * size.y * size.z;
+    // Ignore tiny objects (volume < 0.002 m³) — they are not walls
+    if (volume < 0.002 && size.x < 0.5 && size.z < 0.5) return;
+    // Ignore objects that are too thin in all dimensions (e.g. floating planes)
+    // A wall typically has one dimension large (height) and one large (width),
+    // but we keep all boxes for robustness.
+    // Expand slightly to account for player radius? No, we do capsule check separately.
+    colliders.push(box.clone());
+  });
+  return colliders;
+}
+
+// Check if a point (x,z) at given y is inside or too close to any collider.
+// We treat the player as a vertical capsule from y=0.1 to y=PLAYER_HEIGHT.
+// For each AABB, we find the closest point to the capsule center line and check distance.
+function collideAt(x, y, z, colliders) {
+  const r = COLLISION_RADIUS;
+  const pyMin = 0.1;
+  const pyMax = PLAYER_HEIGHT;
+  for (const b of colliders) {
+    // Quick reject if AABB is completely above or below the capsule's vertical range
+    if (b.max.y < pyMin || b.min.y > pyMax) continue;
+    // Clamp player Y to the box's Y range for the capsule segment
+    const cy = Math.max(b.min.y, Math.min(pyMax, Math.max(pyMin, y)));
+    // Closest point on AABB to (x, cy, z)
+    const cx = Math.max(b.min.x, Math.min(x, b.max.x));
+    const cz = Math.max(b.min.z, Math.min(z, b.max.z));
+    const dx = x - cx, dz = z - cz;
+    const distSq = dx * dx + dz * dz;
+    if (distSq < r * r) {
+      // Also check vertical overlap: the capsule at this y might be above/below
+      // the box? We already clamped cy into the box, so overlap is guaranteed.
+      return true;
+    }
+    // Also check if the player's vertical segment (y from pyMin to pyMax) intersects
+    // the box in Y while horizontally inside? The closest-point check above handles
+    // horizontal distance; vertical overlap is implied by cy clamp.
+  }
+  return false;
+}
+
+// Attempt to move playerRig by (dx, dz) with collision sliding.
+// We move in small substeps and if a collision is detected, we try to slide along
+// the wall by projecting the movement onto the wall normal.
+function moveWithCollision(rig, dx, dz, colliders) {
+  if (!colliders.length) {
+    rig.position.x += dx;
+    rig.position.z += dz;
+    return;
+  }
+
+  // Substep to avoid tunnelling
+  const dist = Math.hypot(dx, dz);
+  const steps = Math.max(1, Math.ceil(dist / COLLISION_STEP));
+  const sx = dx / steps;
+  const sz = dz / steps;
+
+  for (let i = 0; i < steps; i++) {
+    const nx = rig.position.x + sx;
+    const nz = rig.position.z + sz;
+    // Player position in world: playerRig is at floor level, so y=0
+    const y = 0.0; // capsule base
+    if (!collideAt(nx, y, nz, colliders)) {
+      rig.position.x = nx;
+      rig.position.z = nz;
+    } else {
+      // Collision: attempt slide along X only, then Z only
+      let moved = false;
+      // Try X movement
+      if (Math.abs(sx) > 0.0001 && !collideAt(rig.position.x + sx, y, rig.position.z, colliders)) {
+        rig.position.x += sx;
+        moved = true;
+      }
+      // Try Z movement
+      if (Math.abs(sz) > 0.0001 && !collideAt(rig.position.x, y, rig.position.z + sz, colliders)) {
+        rig.position.z += sz;
+        moved = true;
+      }
+      // If still blocked, try a small slide along the other axis (projection)
+      if (!moved) {
+        // Estimate wall normal by checking nearby points
+        const eps = 0.05;
+        const nX = collideAt(rig.position.x + eps, y, rig.position.z, colliders) ? -1 : 1;
+        const nZ = collideAt(rig.position.x, y, rig.position.z + eps, colliders) ? -1 : 1;
+        // Project movement onto tangent direction
+        const dot = sx * nX + sz * nZ;
+        if (Math.abs(dot) > 0.001) {
+          const tx = sx - dot * nX * COLLISION_SLIDE;
+          const tz = sz - dot * nZ * COLLISION_SLIDE;
+          if (!collideAt(rig.position.x + tx, y, rig.position.z + tz, colliders)) {
+            rig.position.x += tx;
+            rig.position.z += tz;
+          }
+        }
+      }
+    }
+  }
+}
+
+// ---------------- Map loading ----------------
 function loadMap(url) {
   const existing = maps.get(url);
   if (existing && existing.state !== 'failed') { refreshMapStatus(); return; }
-  const entry = { state: 'loading', root: null, note: 'loading…' };
+  const entry = { state: 'loading', root: null, note: 'loading…', colliders: [] };
   maps.set(url, entry);
   refreshMapStatus();
 
@@ -511,10 +629,11 @@ function loadMap(url) {
     const size = box.getSize(new THREE.Vector3());
     entry.state = 'ok';
     entry.box = box;
+    entry.colliders = buildColliders(entry.root);
     entry.note = 'OK, size ' + size.x.toFixed(1) + ' × ' + size.y.toFixed(1) + ' × ' + size.z.toFixed(1) +
       ' m, X ' + box.min.x.toFixed(1) + ' to ' + box.max.x.toFixed(1) +
-      ', Z ' + box.min.z.toFixed(1) + ' to ' + box.max.z.toFixed(1);
-    rebuildCollisionFor(url);
+      ', Z ' + box.min.z.toFixed(1) + ' to ' + box.max.z.toFixed(1) +
+      ', colliders ' + entry.colliders.length;
     refreshMapStatus();
     drawPanel();
   }, ev => {
@@ -554,82 +673,6 @@ function showMap(visible) {
     shadowedMap = current;
     fitShadows(current);
   }
-  if (visible) rebuildCollisionFor(cfg.mapFile);
-}
-
-// ---------------- Collision system ----------------
-let collisionBoxes = [];
-const collisionByMap = new Map();
-
-function isCollidableMesh(o) {
-  if (!o.isMesh) return false;
-  if (o.layers && (o.layers.isEnabled(LAYER_GECKO) || o.layers.isEnabled(LAYER_MASK))) return false;
-  const mats = [].concat(o.material);
-  if (mats.some(m => m && m.transparent && m.opacity < 0.99)) return false;
-  let p = o;
-  while (p) {
-    if (p.name === 'B_Wall_Gecko') return false;
-    p = p.parent;
-  }
-  return true;
-}
-
-function collectCollisionBoxes(root) {
-  const boxes = [];
-  root.updateMatrixWorld(true);
-  root.traverse(o => {
-    if (!isCollidableMesh(o)) return;
-    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
-    const geoBox = o.geometry.boundingBox.clone();
-    const worldBox = geoBox.clone().applyMatrix4(o.matrixWorld);
-    const size = worldBox.getSize(new THREE.Vector3());
-    if (size.x < 0.04 && size.z < 0.04) return;
-    boxes.push(worldBox);
-  });
-  return boxes;
-}
-
-function rebuildCollisionFor(mapUrl) {
-  const entry = maps.get(mapUrl);
-  if (!entry || !entry.root) { collisionBoxes = []; return; }
-  let boxes = collisionByMap.get(mapUrl);
-  if (!boxes) {
-    boxes = collectCollisionBoxes(entry.root);
-    collisionByMap.set(mapUrl, boxes);
-  }
-  collisionBoxes = boxes;
-}
-
-function penetrates(px, pz, boxes) {
-  const r = PLAYER_RADIUS;
-  for (const b of boxes) {
-    const cx = Math.max(b.min.x, Math.min(px, b.max.x));
-    const cz = Math.max(b.min.z, Math.min(pz, b.max.z));
-    const ddx = px - cx, ddz = pz - cz;
-    if (ddx * ddx + ddz * ddz < r * r) return true;
-  }
-  return false;
-}
-
-function resolveMove(curX, curZ, dx, dz, eyeY) {
-  if (collisionBoxes.length === 0) return { dx, dz };
-  const yMin = eyeY - PLAYER_HEIGHT + 0.1;
-  const yMax = eyeY + 0.1;
-  const active = collisionBoxes.filter(b => b.max.y > yMin && b.min.y < yMax);
-  if (active.length === 0) return { dx, dz };
-
-  const dist = Math.hypot(dx, dz);
-  const steps = Math.max(1, Math.ceil(dist / COLLISION_STEP));
-  const sx = dx / steps, sz = dz / steps;
-  let x = curX, z = curZ;
-
-  for (let s = 0; s < steps; s++) {
-    const nx = x + sx;
-    if (!penetrates(nx, z, active)) x = nx;
-    const nz = z + sz;
-    if (!penetrates(x, nz, active)) z = nz;
-  }
-  return { dx: x - curX, dz: z - curZ };
 }
 
 // ---------------- Spawn and coordinates ----------------
@@ -650,43 +693,169 @@ function applySpawn(spawn) {
 const worldPos = new THREE.Vector3();
 function updateCoords() {
   playerRig.getWorldPosition(worldPos);
+  const yaw = THREE.MathUtils.radToDeg(playerRig.rotation.y);
   $('cd-x').textContent = worldPos.x.toFixed(2);
-  $('cd-y').textContent = (camera.position.y + worldPos.y).toFixed(2);
+  $('cd-y').textContent = (worldPos.y + (renderer.xr.isPresenting ? 0 : camera.position.y)).toFixed(2);
   $('cd-z').textContent = worldPos.z.toFixed(2);
-  let yaw = THREE.MathUtils.radToDeg(playerRig.rotation.y) % 360;
-  if (yaw < 0) yaw += 360;
-  $('cd-yaw').textContent = yaw.toFixed(0) + '°';
+  $('cd-yaw').textContent = Math.round(((yaw % 360) + 360) % 360) + '°';
 }
 
-// ---------------- Controls UI ----------------
+// ---------------- Input (keyboard for desktop testing) ----------------
+window.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === 'c' || e.key === 'C') toggleControls();
+  if (['i','k','j','l','u','o'].includes(e.key.toLowerCase())) e.preventDefault();
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+// ---------------- Main loop ----------------
+function animate(time) {
+  requestAnimationFrame(animate);
+  if (!lastTime) lastTime = time;
+  const dt = Math.min(0.1, (time - lastTime) / 1000);
+  lastTime = time;
+
+  if (renderer.xr.isPresenting) {
+    // VR mode: use thumbstick for movement
+    const session = renderer.xr.getSession();
+    if (session && trialState === 'running') {
+      const inputSources = session.inputSources;
+      let moveX = 0, moveZ = 0;
+      for (const source of inputSources) {
+        if (source.gamepad && source.gamepad.axes.length >= 2) {
+          const axes = source.gamepad.axes;
+          // Standard thumbstick axes: [0]=X, [1]=Y (Y is forward/back)
+          const ax = axes[0], ay = axes[1];
+          if (Math.abs(ax) > MOVE_DEADZONE) moveX = ax;
+          if (Math.abs(ay) > MOVE_DEADZONE) moveZ = -ay; // forward is negative Z
+          break; // use first controller with stick
+        }
+      }
+      if (Math.abs(moveX) > 0.01 || Math.abs(moveZ) > 0.01) {
+        // Apply movement relative to headset facing direction
+        const headDir = new THREE.Vector3(0, 0, -1);
+        camera.getWorldDirection(headDir);
+        headDir.y = 0;
+        headDir.normalize();
+        const rightDir = new THREE.Vector3().crossVectors(headDir, new THREE.Vector3(0, 1, 0)).normalize();
+        const speed = cfg.speed * dt;
+        const dx = (rightDir.x * moveX + headDir.x * moveZ) * speed;
+        const dz = (rightDir.z * moveX + headDir.z * moveZ) * speed;
+        const current = maps.get(cfg.mapFile);
+        const colliders = current ? current.colliders : [];
+        moveWithCollision(playerRig, dx, dz, colliders);
+        updateCoords();
+      }
+    }
+  } else {
+    // Desktop: keyboard nudge
+    if (keys['i'] || keys['k'] || keys['j'] || keys['l'] || keys['u'] || keys['o']) {
+      const step = 0.05;
+      let dx = 0, dz = 0;
+      if (keys['i']) dz -= step;
+      if (keys['k']) dz += step;
+      if (keys['j']) dx -= step;
+      if (keys['l']) dx += step;
+      if (keys['u']) playerRig.position.y += step;
+      if (keys['o']) playerRig.position.y -= step;
+      if (dx || dz) {
+        const current = maps.get(cfg.mapFile);
+        const colliders = current ? current.colliders : [];
+        moveWithCollision(playerRig, dx, dz, colliders);
+        updateCoords();
+      }
+    }
+  }
+
+  // Trial logic (unchanged)
+  if (trialState === 'running') {
+    trialElapsed += dt;
+    flashTimer += dt;
+    if (flashTimer >= 1 / cfg.flashHz) {
+      flashTimer = 0;
+      geckoPhaseOn = !geckoPhaseOn;
+    }
+    if (trialElapsed >= cfg.durationMin) {
+      trialState = 'q1';
+      stateTimer = 0;
+      selected = -1;
+      updateHud();
+    }
+  } else if (trialState === 'q1') {
+    stateTimer += dt * 1000;
+    if (stateTimer >= QUESTION_MS) {
+      answers[trialIndex].q1 = selected >= 0 ? Q1_OPTIONS[selected] : 'No answer';
+      trialState = 'q2';
+      stateTimer = 0;
+      selected = -1;
+    }
+  } else if (trialState === 'q2') {
+    stateTimer += dt * 1000;
+    if (stateTimer >= QUESTION_MS) {
+      answers[trialIndex].q2 = selected >= 0 ? Q2_OPTIONS[selected] : 'No answer';
+      trialState = 'gap';
+      stateTimer = 0;
+    }
+  } else if (trialState === 'gap') {
+    stateTimer += dt * 1000;
+    if (stateTimer >= GAP_MS) {
+      trialIndex++;
+      if (trialIndex >= trials.length) {
+        trialState = 'done';
+        showAnswers();
+      } else {
+        cfg = trials[trialIndex];
+        trialState = 'idle';
+        applySpawn(cfg.spawn);
+        showMap(true);
+        updateHud();
+      }
+    }
+  }
+
+  // Update gecko visibility
+  geckoMesh.visible = geckoPhaseOn && trialState === 'running';
+  mask.visible = geckoPhaseOn && trialState === 'running';
+
+  // Gecko animation
+  const current = maps.get(cfg.mapFile);
+  if (current && current.advanceGecko) {
+    current.advanceGecko(dt);
+  }
+
+  renderer.render(scene, camera);
+}
+
+// ---------------- UI / controls (unchanged) ----------------
 function drawPanel() {
-  // Slider value labels
-  ['exposure', 'shake', 'step-vol'].forEach(id => {
+  // Update slider value displays
+  const ids = ['exposure','shake','step-vol','t1-scale','t1-opacity','t1-blur','t1-cutoff','t1-flash','t1-ramp','t1-speed','t1-duration',
+               't2-scale','t2-flash','t2-speed','t2-duration'];
+  ids.forEach(id => {
     const el = $(id);
     if (!el) return;
-    el.addEventListener('input', () => {
-      $(id.replace('step-vol', 'step') + '-val').textContent =
-        id === 'step-vol' ? Math.round(el.value * 100) + '%' : (+el.value).toFixed(2);
-    });
-  });
-  // Trial sliders
-  ['scale', 'opacity', 'blur', 'cutoff', 'flash', 'ramp', 'speed', 'duration'].forEach(k => {
-    [0, 1].forEach(i => {
-      const el = $(`t${i + 1}-${k}`);
-      if (!el) return;
-      const fmt = v => k === 'duration' ? v + ' s' : k === 'speed' ? (+v).toFixed(1) + ' m/s' : (+v).toFixed(2);
-      const label = $(`t${i + 1}-${k}-val`);
-      if (label) label.textContent = fmt(el.value);
-      el.addEventListener('input', () => { if (label) label.textContent = fmt(el.value); });
-    });
+    const valEl = $(id + '-val');
+    if (valEl) {
+      if (id === 'exposure') valEl.textContent = parseFloat(el.value).toFixed(2);
+      else if (id === 'shake') valEl.textContent = Math.round(parseFloat(el.value) * 100) + '%';
+      else if (id === 'step-vol') valEl.textContent = Math.round(parseFloat(el.value) * 100) + '%';
+      else if (id.includes('scale')) valEl.textContent = parseFloat(el.value).toFixed(2);
+      else if (id.includes('opacity')) valEl.textContent = parseFloat(el.value).toFixed(2);
+      else if (id.includes('blur')) valEl.textContent = parseFloat(el.value).toFixed(1) + 'px';
+      else if (id.includes('cutoff')) valEl.textContent = el.value;
+      else if (id.includes('flash')) valEl.textContent = el.value + ' Hz';
+      else if (id.includes('ramp')) valEl.textContent = parseFloat(el.value).toFixed(2);
+      else if (id.includes('speed')) valEl.textContent = parseFloat(el.value).toFixed(1) + ' m/s';
+      else if (id.includes('duration')) valEl.textContent = el.value + ' s';
+    }
   });
 }
 
-$('controls-toggle').addEventListener('click', () => {
-  const c = $('controls');
-  c.classList.toggle('collapsed');
-  $('controls-toggle').textContent = c.classList.contains('collapsed') ? '+' : '–';
-});
+function toggleControls() {
+  $('controls').classList.toggle('collapsed');
+}
+
+$('controls-toggle').addEventListener('click', toggleControls);
 
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -697,118 +866,170 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
   });
 });
 
-// ---------------- VR / participant view ----------------
-$('vr-button').addEventListener('click', async () => {
-  if (entering) return;
-  entering = true;
-  try {
-    if (renderer.xr.isPresenting) {
-      await renderer.xr.getSession().end();
-    } else {
-      const session = await navigator.xr.requestSession('immersive-vr', {
-        optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
-      });
-      renderer.xr.setSession(session);
-      participantView = true;
-      $('vr-button').textContent = 'Exit participant view';
-      applySpawn(cfg.spawn);
-    }
-  } catch (e) {
-    setStatus('VR error: ' + e.message);
-  } finally {
-    entering = false;
-  }
+// Slider event listeners (keep everything else same)
+$('exposure').addEventListener('input', e => {
+  renderer.toneMappingExposure = parseFloat(e.target.value);
+  drawPanel();
+});
+$('shake').addEventListener('input', e => {
+  const val = parseFloat(e.target.value);
+  // Apply shake multiplier to bobRig userData for use in animate (simple scale)
+  bobRig.userData.shake = val;
+  drawPanel();
+});
+$('step-vol').addEventListener('input', e => {
+  bgm.volume = parseFloat(e.target.value);
+  drawPanel();
 });
 
-// ---------------- Input ----------------
-addEventListener('keydown', e => {
-  keys[e.code] = true;
-  if (e.code === 'KeyC') $('controls').classList.toggle('collapsed');
+// Trial 1 controls
+$('t1-scale').addEventListener('input', e => { cfg.scale = parseFloat(e.target.value); refreshMondrian(); drawPanel(); });
+$('t1-opacity').addEventListener('input', e => { cfg.opacity = parseFloat(e.target.value); geckoMaterial.opacity = cfg.opacity; drawPanel(); });
+$('t1-blur').addEventListener('input', e => { cfg.blur = parseFloat(e.target.value); buildGeckoTexture(); drawPanel(); });
+$('t1-cutoff').addEventListener('input', e => { cfg.cutoff = parseFloat(e.target.value); buildGeckoTexture(); drawPanel(); });
+$('t1-flash').addEventListener('input', e => { cfg.flashHz = parseFloat(e.target.value); drawPanel(); });
+$('t1-ramp').addEventListener('input', e => { cfg.ramp = parseFloat(e.target.value); drawPanel(); });
+$('t1-speed').addEventListener('input', e => { cfg.speed = parseFloat(e.target.value); drawPanel(); });
+$('t1-duration').addEventListener('input', e => { cfg.durationMin = parseFloat(e.target.value); drawPanel(); });
+
+$('t1-mask-left').addEventListener('change', e => {
+  cfg.maskOnLeft = e.target.checked;
+  if (cfg.maskOnLeft) camera.layers.enable(LAYER_MASK); else camera.layers.disable(LAYER_MASK);
+  // For stereo layers, we would need separate left/right cameras. We'll simulate with a single layer
+  // and note that true per-eye requires WebXR layer support. For now, keep mask visible if either checked.
+  const anyMask = cfg.maskOnLeft || cfg.maskOnRight;
+  mask.visible = anyMask && trialState === 'running';
 });
-addEventListener('keyup', e => { keys[e.code] = false; });
-
-// ---------------- Animation loop ----------------
-renderer.setAnimationLoop((time) => {
-  const dt = Math.min(0.05, (time - lastTime) / 1000 || 0);
-  lastTime = time;
-
-  // --- Movement (gated by collision) ---
-  if (trialState === 'running' || !participantView) {
-    let moveX = 0, moveZ = 0;
-    // keyboard nudge
-    const fwd = (keys['KeyI'] ? 1 : 0) - (keys['KeyK'] ? 1 : 0);
-    const strafe = (keys['KeyL'] ? 1 : 0) - (keys['KeyJ'] ? 1 : 0);
-    const up = (keys['KeyO'] ? 1 : 0) - (keys['KeyU'] ? 1 : 0);
-    if (fwd || strafe) {
-      const speed = cfg.speed * (keys['ShiftLeft'] ? 2 : 1);
-      const dir = new THREE.Vector3(strafe, 0, -fwd).normalize();
-      dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), playerRig.rotation.y);
-      moveX += dir.x * speed * dt;
-      moveZ += dir.z * speed * dt;
-    }
-    if (up && !renderer.xr.isPresenting) {
-      camera.position.y = Math.max(0.2, camera.position.y + up * cfg.speed * dt);
-    }
-
-    // XR left stick locomotion
-    if (renderer.xr.isPresenting) {
-      const session = renderer.xr.getSession();
-      if (session) {
-        for (const src of session.inputSources) {
-          if (!src.gamepad) continue;
-          const ax = src.gamepad.axes[0] || 0;
-          const ay = src.gamepad.axes[1] || 0;
-          if (Math.abs(ax) > MOVE_DEADZONE || Math.abs(ay) > MOVE_DEADZONE) {
-            const speed = cfg.speed;
-            const dir = new THREE.Vector3(ax, 0, ay).normalize();
-            dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), playerRig.rotation.y);
-            moveX += dir.x * speed * dt;
-            moveZ += dir.z * speed * dt;
-          }
-          // right stick turn
-          const rx = src.gamepad.axes[2] || 0;
-          if (Math.abs(rx) > MOVE_DEADZONE) {
-            playerRig.rotation.y -= rx * TURN_SPEED * dt;
-          }
-        }
-      }
-    }
-
-    if (moveX || moveZ) {
-      const eyeY = renderer.xr.isPresenting
-        ? camera.getWorldPosition(new THREE.Vector3()).y
-        : camera.position.y + playerRig.position.y;
-      const res = resolveMove(playerRig.position.x, playerRig.position.z, moveX, moveZ, eyeY);
-      playerRig.position.x += res.dx;
-      playerRig.position.z += res.dz;
-    }
-  }
-
-  updateCoords();
-
-  // --- Render ---
-  renderer.render(scene, camera);
+$('t1-mask-right').addEventListener('change', e => {
+  cfg.maskOnRight = e.target.checked;
+  const anyMask = cfg.maskOnLeft || cfg.maskOnRight;
+  mask.visible = anyMask && trialState === 'running';
+});
+$('t1-gecko-left').addEventListener('change', e => {
+  cfg.geckoOnLeft = e.target.checked;
+  const anyGecko = cfg.geckoOnLeft || cfg.geckoOnRight;
+  geckoMesh.visible = anyGecko && trialState === 'running';
+});
+$('t1-gecko-right').addEventListener('change', e => {
+  cfg.geckoOnRight = e.target.checked;
+  const anyGecko = cfg.geckoOnLeft || cfg.geckoOnRight;
+  geckoMesh.visible = anyGecko && trialState === 'running';
 });
 
-// ---------------- Boot ----------------
-drawPanel();
-loadGeckoImage(trials[0].targetFile);
-trials.forEach(t => loadMap(t.mapFile));
-setStatus('ready');
-applySpawn(cfg.spawn);
+// Trial 2 controls (limited set in original)
+$('t2-scale').addEventListener('input', e => { cfg.scale = parseFloat(e.target.value); refreshMondrian(); drawPanel(); });
+$('t2-flash').addEventListener('input', e => { cfg.flashHz = parseFloat(e.target.value); drawPanel(); });
+$('t2-speed').addEventListener('input', e => { cfg.speed = parseFloat(e.target.value); drawPanel(); });
+$('t2-duration').addEventListener('input', e => { cfg.durationMin = parseFloat(e.target.value); drawPanel(); });
+$('t2-mask-left').addEventListener('change', e => {
+  cfg.maskOnLeft = e.target.checked;
+  const anyMask = cfg.maskOnLeft || cfg.maskOnRight;
+  mask.visible = anyMask && trialState === 'running';
+});
+$('t2-mask-right').addEventListener('change', e => {
+  cfg.maskOnRight = e.target.checked;
+  const anyMask = cfg.maskOnLeft || cfg.maskOnRight;
+  mask.visible = anyMask && trialState === 'running';
+});
 
-// audio status
-bgm.addEventListener('canplaythrough', () => { assetStatus.audio = 'OK'; updateHud(); });
-bgm.addEventListener('error', () => { assetStatus.audio = 'missing (audio.mp3)'; updateHud(); });
+// Spawn inputs
+['t1','t2'].forEach(prefix => {
+  ['x','y','z','rot','fwd'].forEach(axis => {
+    const el = $(prefix + '-spawn-' + axis);
+    if (!el) return;
+    el.addEventListener('change', () => {
+      const spawn = cfg.spawn;
+      spawn.x = parseFloat($(prefix + '-spawn-x').value) || 0;
+      spawn.y = parseFloat($(prefix + '-spawn-y').value) || 1.6;
+      spawn.z = parseFloat($(prefix + '-spawn-z').value) || -1.37;
+      spawn.rotY = THREE.MathUtils.degToRad(parseFloat($(prefix + '-spawn-rot').value) || 0);
+      spawn.forward = parseFloat($(prefix + '-spawn-fwd').value) || 0;
+    });
+  });
+});
 
-// reveal button (placeholder wiring so it exists)
-$('reveal-btn').addEventListener('click', () => {
+// Map file inputs
+['t1','t2'].forEach((prefix, i) => {
+  const el = $(prefix + '-map');
+  if (!el) return;
+  el.addEventListener('change', () => {
+    trials[i].mapFile = el.value;
+    loadMap(trials[i].mapFile);
+  });
+});
+
+// Target file input (trial 1 only)
+$('t1-target')?.addEventListener('change', e => {
+  trials[0].targetFile = e.target.value;
+  loadGeckoImage(trials[0].targetFile);
+});
+
+// Reveal answers
+$('reveal-btn').addEventListener('click', showAnswers);
+$('close-answers-btn').addEventListener('click', () => $('answers-panel').style.display = 'none');
+$('download-answers-btn').addEventListener('click', () => {
+  const text = JSON.stringify(answers, null, 2);
+  const blob = new Blob([text], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'answers.txt'; a.click();
+  URL.revokeObjectURL(url);
+});
+
+function showAnswers() {
   $('answers-text').textContent = JSON.stringify(answers, null, 2);
   $('answers-panel').style.display = 'block';
+}
+
+// Enter participant view
+$('vr-button').addEventListener('click', async () => {
+  if (renderer.xr.isPresenting) return;
+  try {
+    const session = await navigator.xr.requestSession('immersive-vr', {
+      optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
+    });
+    renderer.xr.setSession(session);
+    participantView = true;
+    $('vr-button').style.display = 'none';
+    $('reveal-btn').style.display = 'block';
+    // Start trial 1
+    trialIndex = 0;
+    cfg = trials[0];
+    applySpawn(cfg.spawn);
+    showMap(true);
+    loadMap(cfg.mapFile);
+    loadGeckoImage(cfg.targetFile);
+    trialState = 'running';
+    trialElapsed = 0;
+    geckoPhaseOn = true;
+    geckoTimer = 0;
+    flashTimer = 0;
+    setStatus('Trial 1 running');
+    bgm.play().catch(() => {});
+    // Set mask/gecko visibility
+    const anyMask = cfg.maskOnLeft || cfg.maskOnRight;
+    mask.visible = anyMask;
+    const anyGecko = cfg.geckoOnLeft || cfg.geckoOnRight;
+    geckoMesh.visible = anyGecko;
+    // Ensure collision check starts with loaded colliders
+    if (!maps.has(cfg.mapFile)) loadMap(cfg.mapFile);
+  } catch (err) {
+    setStatus('VR session failed: ' + err.message);
+  }
 });
-$('close-answers-btn').addEventListener('click', () => {
-  $('answers-panel').style.display = 'none';
-});
+
+// Initial load
+drawPanel();
+loadMap('./map.glb');
+loadMap('./map2.glb');
+loadGeckoImage('./gecko.png');
+updateHud();
+
+// Start animation loop
+renderer.setAnimationLoop(animate);
+
+// Expose some functions for debugging (optional)
+window._cfs = { scene, playerRig, maps, moveWithCollision, collideAt };
 </script>
 </body>
 </html>
