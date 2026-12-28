@@ -171,9 +171,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 // ---------------- Constants ----------------
-const XR_QUALITY = 1.0;   // 1.0 = headset native resolution. Try 0.8 if it stutters.
+const XR_QUALITY = 1.0;
 const LAYER_WORLD = 0, LAYER_GECKO = 1, LAYER_MASK = 2;
 const WALL_DISTANCE = 2.7, CURTAIN_YAW = -0.05, CURTAIN_PITCH = -0.08;
 const MOVE_DEADZONE = 0.15, TURN_SPEED = 1.8;
@@ -184,6 +189,12 @@ const QUESTION_MS = 20000, GAP_MS = 15000;
 const Q1_OPTIONS = ['Yes', 'No'];
 const Q2_OPTIONS = ['A dog', 'A gecko', 'A tree', 'Others', "I didn't see anything"];
 const LIBS = 'https://unpkg.com/three@0.160.0/examples/jsm/libs/';
+
+const PLAYER_RADIUS = 0.30;
+const PLAYER_HEIGHT = 1.7;
+const WALL_MIN_HEIGHT = 1.2;     // only meshes at least this tall count as walls
+const WALL_MIN_THICKNESS = 0.05; // wall must be thicker than this in the thin axis
+const WALL_MAX_THICKNESS = 1.0;  // wall must be thinner than this in the thin axis
 
 // ---------------- State ----------------
 function makeTrialConfig(mapFile, targetFile) {
@@ -199,7 +210,7 @@ const trials = [makeTrialConfig('./map.glb', './gecko.png'), makeTrialConfig('./
 
 let trialIndex = 0;
 let cfg = trials[0];
-let trialState = 'idle';        // idle | running | q1 | q2 | gap | done
+let trialState = 'idle';
 let participantView = false;
 let entering = false;
 let stateTimer = 0, trialElapsed = 0, selected = -1;
@@ -212,7 +223,6 @@ let statusMessage = '';
 const $ = id => document.getElementById(id);
 const bgm = $('bgm');
 
-// ---------------- Status ----------------
 function updateHud() {
   $('hud').textContent = 'Status: ' + statusMessage +
     '\nMap 1: ' + assetStatus.map1 + '\nMap 2: ' + assetStatus.map2 +
@@ -222,19 +232,19 @@ function setStatus(msg) { statusMessage = msg; updateHud(); console.log('[CFS] '
 
 // ---------------- Scene ----------------
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x222222);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.3));
-const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+scene.background = new THREE.Color(0x1a1a1a);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.35));
+const sun = new THREE.DirectionalLight(0xfff4e0, 2.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
-sun.shadow.bias = -0.0002;
-sun.shadow.normalBias = 0.03;
+sun.shadow.bias = -0.00015;
+sun.shadow.normalBias = 0.025;
+sun.shadow.radius = 2;
 scene.add(sun, sun.target);
 
 const playerRig = new THREE.Group();
 scene.add(playerRig);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 500);
-// Shake goes on its own group: VR head tracking overwrites the camera's own position
 const bobRig = new THREE.Group();
 playerRig.add(bobRig);
 bobRig.add(camera);
@@ -243,22 +253,73 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 renderer.setPixelRatio(devicePixelRatio);
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
-renderer.xr.setFoveation(0);    // no blurry periphery
+renderer.xr.setFoveation(0);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.shadowMap.autoUpdate = false;   // map and sun are static, so render shadows once per map
+renderer.shadowMap.autoUpdate = false;
 
-// Environment map, generated in code (no HDR file needed)
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
 pmrem.dispose();
 document.body.appendChild(renderer.domElement);
 const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 
-// ---------------- Stimuli (head-locked) ----------------
+// ---------------- Post-processing ----------------
+const composer = new EffectComposer(renderer);
+composer.setPixelRatio(devicePixelRatio);
+composer.setSize(innerWidth, innerHeight);
+
+const renderPass = new RenderPass(scene, camera);
+composer.addPass(renderPass);
+
+const ssaoPass = new SSAOPass(scene, camera, innerWidth, innerHeight);
+ssaoPass.kernelRadius = 1.2;
+ssaoPass.minDistance = 0.002;
+ssaoPass.maxDistance = 0.15;
+ssaoPass.output = SSAOPass.OUTPUT.Default;
+composer.addPass(ssaoPass);
+
+const VignetteGrainShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    vignetteStrength: { value: 0.35 },
+    grainStrength: { value: 0.025 },
+    time: { value: 0 }
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float vignetteStrength;
+    uniform float grainStrength;
+    uniform float time;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec2 p = vUv - 0.5;
+      float v = 1.0 - dot(p, p) * vignetteStrength;
+      c.rgb *= v;
+      float n = fract(sin(dot(vUv * (time + 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+      c.rgb += (n - 0.5) * grainStrength;
+      gl_FragColor = c;
+    }
+  `
+};
+const vignetteGrainPass = new ShaderPass(VignetteGrainShader);
+composer.addPass(vignetteGrainPass);
+
+const outputPass = new OutputPass();
+composer.addPass(outputPass);
+
+// ---------------- Stimuli ----------------
 const curtainPos = new THREE.Vector3(Math.sin(CURTAIN_YAW) * WALL_DISTANCE,
   CURTAIN_PITCH * WALL_DISTANCE, -Math.cos(CURTAIN_YAW) * WALL_DISTANCE);
 
@@ -273,7 +334,6 @@ geckoMesh.renderOrder = 10;
 geckoMesh.frustumCulled = false;
 camera.add(geckoMesh);
 
-// One instanced mesh = 1 draw call instead of up to 150
 const mask = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
   new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, depthTest: false, depthWrite: false, toneMapped: false }),
   RECTS_MAX);
@@ -391,13 +451,13 @@ function buildGeckoTexture() {
   geckoMaterial.needsUpdate = true;
 }
 
-// ---------------- Maps (each loaded once, then shown/hidden) ----------------
+// ---------------- Maps ----------------
 const gltfLoader = new GLTFLoader()
   .setDRACOLoader(new DRACOLoader().setDecoderPath(LIBS + 'draco/'))
   .setKTX2Loader(new KTX2Loader().setTranscoderPath(LIBS + 'basis/').detectSupport(renderer))
   .setMeshoptDecoder(MeshoptDecoder);
 
-const maps = new Map();   // url -> { state, root, note }
+const maps = new Map();
 
 const fallbackRoom = new THREE.Mesh(new THREE.BoxGeometry(20, 6, 20),
   new THREE.MeshBasicMaterial({ color: 0x334455, side: THREE.BackSide }));
@@ -412,7 +472,6 @@ function refreshMapStatus() {
   updateHud();
 }
 
-// Only combine opaque, unparented hall pieces. Doors, glass and the rig stay separate.
 function batchHall(root) {
   if (!root.getObjectByName('Door_B_Hinge') || !root.getObjectByName('Door_A_Hinge')) return;
   const bins = new Map();
@@ -440,7 +499,6 @@ function batchHall(root) {
   }
 }
 
-// World-space animal only. The trial's eye-specific PNG and mask stay head-locked.
 function bindWallGecko(entry, clips) {
   const anchor = entry.root.getObjectByName('B_Wall_Gecko');
   if (!anchor) return;
@@ -461,7 +519,7 @@ function bindWallGecko(entry, clips) {
   }
   anchor.traverse(o => {
     if (!o.isMesh) return;
-    o.castShadow = false; // do not bake an animated outline into the static hall shadow
+    o.castShadow = false;
     if (o.isSkinnedMesh) {
       o.material.side = THREE.FrontSide;
       if (o.material.roughnessMap) o.material.roughnessMap.anisotropy = Math.min(4, MAX_ANISO);
@@ -471,44 +529,146 @@ function bindWallGecko(entry, clips) {
   entry.advanceGecko = seconds => {
     mixer.update(seconds);
     if (!shade?.map) return;
-    // 10 s of projected soft contact, 15 samples/s, grouped into ten columns.
     const frame = Math.round(body.time * 150 / idle.duration) % 150;
     shade.map.offset.set((frame % 10) / 10, Math.floor(frame / 10) / 15);
   };
 }
 
+// ---------------- PBR material upgrade ----------------
+function upgradeMaterials(root) {
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    mats.forEach(m => {
+      if (!m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial) return;
+      if (m.map) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = MAX_ANISO; }
+      if (m.emissiveMap) { m.emissiveMap.colorSpace = THREE.SRGBColorSpace; m.emissiveMap.anisotropy = MAX_ANISO; }
+      if (m.normalMap) m.normalMap.anisotropy = MAX_ANISO;
+      if (m.roughnessMap) m.roughnessMap.anisotropy = MAX_ANISO;
+      if (m.metalnessMap) m.metalnessMap.anisotropy = MAX_ANISO;
+      if (m.aoMap) m.aoMap.anisotropy = MAX_ANISO;
+      if (m.roughness === undefined || m.roughness === 1) m.roughness = 0.75;
+      if (m.metalness === undefined) m.metalness = 0.0;
+      m.envMapIntensity = 0.85;
+      if (m.normalMap && m.normalScale) m.normalScale.set(1.0, 1.0);
+      m.needsUpdate = true;
+    });
+    o.receiveShadow = true;
+    o.castShadow = ![].concat(o.material).some(m => m.transparent);
+    o.frustumCulled = !o.isSkinnedMesh && !o.morphTargetInfluences;
+  });
+}
+
+// ---------------- Collision (walls only, gentle clamp) ----------------
+const _sizeVec = new THREE.Vector3();
+
+// A wall is tall, and thin in exactly one horizontal axis.
+function buildWallColliders(root) {
+  const walls = [];
+  root.updateMatrixWorld(true);
+  root.traverse(o => {
+    if (!o.isMesh || o.isSkinnedMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    if (mats.some(m => m.transparent)) return;
+
+    const box = new THREE.Box3().setFromObject(o);
+    box.getSize(_sizeVec);
+    const sx = _sizeVec.x, sy = _sizeVec.y, sz = _sizeVec.z;
+
+    // Must be tall enough to block the player
+    if (sy < WALL_MIN_HEIGHT) return;
+    // Must be thin in one horizontal axis and long in the other
+    const thinX = sx < WALL_MAX_THICKNESS && sz > WALL_MAX_THICKNESS;
+    const thinZ = sz < WALL_MAX_THICKNESS && sx > WALL_MAX_THICKNESS;
+    if (!thinX && !thinZ) return;
+    // Thickness sanity
+    if ((thinX && sx < WALL_MIN_THICKNESS) || (thinZ && sz < WALL_MIN_THICKNESS)) return;
+    // Must overlap the player's height range (don't block on high beams)
+    if (box.min.y > PLAYER_HEIGHT || box.max.y < 0.1) return;
+
+    walls.push({ box, thinX, thinZ });
+  });
+  return walls;
+}
+
+// Move the player, but only clamp against wall faces. Never teleport.
+function moveWithCollision(dx, dz) {
+  const entry = maps.get(cfg.mapFile);
+  const walls = entry?.walls;
+  if (!walls || walls.length === 0) {
+    playerRig.position.x += dx;
+    playerRig.position.z += dz;
+    return;
+  }
+
+  const px = playerRig.position.x + dx;
+  const pz = playerRig.position.z + dz;
+  let nx = px, nz = pz;
+
+  for (const w of walls) {
+    const b = w.box;
+    // Quick reject: if player isn't near this wall's Y range, skip
+    if (b.min.y > PLAYER_HEIGHT || b.max.y < 0.0) continue;
+
+    // Player's X range and Z range
+    const pMinX = nx - PLAYER_RADIUS, pMaxX = nx + PLAYER_RADIUS;
+    const pMinZ = nz - PLAYER_RADIUS, pMaxZ = nz + PLAYER_RADIUS;
+
+    // Overlap test (strict: touching is allowed)
+    if (pMaxX <= b.min.x || pMinX >= b.max.x) continue;
+    if (pMaxZ <= b.min.z || pMinZ >= b.max.z) continue;
+
+    // Overlap! Resolve along the wall's thin axis only.
+    if (w.thinX) {
+      // Wall runs along Z, thin in X. Push player out along X.
+      if (playerRig.position.x <= (b.min.x + b.max.x) * 0.5) {
+        nx = b.min.x - PLAYER_RADIUS;
+      } else {
+        nx = b.max.x + PLAYER_RADIUS;
+      }
+    } else if (w.thinZ) {
+      // Wall runs along X, thin in Z. Push player out along Z.
+      if (playerRig.position.z <= (b.min.z + b.max.z) * 0.5) {
+        nz = b.min.z - PLAYER_RADIUS;
+      } else {
+        nz = b.max.z + PLAYER_RADIUS;
+      }
+    }
+  }
+
+  // Only apply if we actually moved a reasonable distance (avoid huge jumps)
+  const stepX = nx - playerRig.position.x;
+  const stepZ = nz - playerRig.position.z;
+  if (Math.abs(stepX) < 2 && Math.abs(stepZ) < 2) {
+    playerRig.position.x = nx;
+    playerRig.position.z = nz;
+  } else {
+    // Fallback: don't move at all this frame (prevents pop-out)
+    // (the player was already inside a wall somehow)
+  }
+}
 
 function loadMap(url) {
   const existing = maps.get(url);
   if (existing && existing.state !== 'failed') { refreshMapStatus(); return; }
-  const entry = { state: 'loading', root: null, note: 'loading…' };
+  const entry = { state: 'loading', root: null, note: 'loading…', walls: [] };
   maps.set(url, entry);
   refreshMapStatus();
 
   gltfLoader.load(url, gltf => {
     entry.root = gltf.scene;
     entry.root.visible = false;
-    entry.root.traverse(o => {
-      if (!o.isMesh) return;
-      o.frustumCulled = !o.isSkinnedMesh && !o.morphTargetInfluences;
-      o.castShadow = ![].concat(o.material).some(m => m.transparent);   // glass casts no shadow
-      o.receiveShadow = true;
-      [].concat(o.material).forEach(m => {
-        m.side = THREE.DoubleSide;
-        if (m.map) m.map.anisotropy = MAX_ANISO;
-        m.needsUpdate = true;
-      });
-    });
+    upgradeMaterials(entry.root);
     batchHall(entry.root);
     bindWallGecko(entry, gltf.animations);
     scene.add(entry.root);
+    entry.walls = buildWallColliders(entry.root);
     const box = new THREE.Box3().setFromObject(entry.root);
     const size = box.getSize(new THREE.Vector3());
     entry.state = 'ok';
     entry.box = box;
     entry.note = 'OK, size ' + size.x.toFixed(1) + ' × ' + size.y.toFixed(1) + ' × ' + size.z.toFixed(1) +
-      ' m, X ' + box.min.x.toFixed(1) + ' to ' + box.max.x.toFixed(1) +
-      ', Z ' + box.min.z.toFixed(1) + ' to ' + box.max.z.toFixed(1);
+      ' m, walls ' + entry.walls.length;
     refreshMapStatus();
     drawPanel();
   }, ev => {
@@ -525,7 +685,6 @@ function loadMap(url) {
 
 let shadowedMap = null;
 
-// Fit the sun's shadow area to the map being shown, then render the shadows once
 function fitShadows(entry) {
   const center = entry.box.getCenter(new THREE.Vector3());
   const radius = entry.box.getSize(new THREE.Vector3()).length() / 2;
@@ -550,7 +709,7 @@ function showMap(visible) {
   }
 }
 
-// ---------------- Spawn and coordinates ----------------
+// ---------------- Spawn ----------------
 function applySpawn(spawn) {
   playerRig.position.set(spawn.x, 0, spawn.z);
   playerRig.rotation.set(0, spawn.rotY, 0);
@@ -567,4 +726,642 @@ function applySpawn(spawn) {
 
 const worldPos = new THREE.Vector3();
 function updateCoords() {
- 
+  playerRig.updateMatrixWorld(true);
+  camera.getWorldPosition(worldPos);
+  $('cd-x').textContent = worldPos.x.toFixed(2);
+  $('cd-y').textContent = worldPos.y.toFixed(2);
+  $('cd-z').textContent = worldPos.z.toFixed(2);
+  const deg = ((playerRig.rotation.y * 180 / Math.PI) % 360 + 360) % 360;
+  $('cd-yaw').textContent = deg.toFixed(0) + '°';
+}
+
+function captureSpawn() {
+  const s = cfg.spawn, p = 't' + (trialIndex + 1) + '-spawn-';
+  s.x = playerRig.position.x;
+  s.z = playerRig.position.z;
+  s.y = playerRig.position.y + camera.position.y;
+  s.rotY = playerRig.rotation.y;
+  s.forward = 0;
+  $(p + 'x').value = s.x.toFixed(2);
+  $(p + 'y').value = s.y.toFixed(2);
+  $(p + 'z').value = s.z.toFixed(2);
+  $(p + 'rot').value = (s.rotY * 180 / Math.PI).toFixed(0);
+  $(p + 'fwd').value = '0';
+}
+
+function selectTrial(i) {
+  trialIndex = i;
+  cfg = trials[i];
+  geckoMesh.scale.set(BASE_GECKO_WIDTH * cfg.scale, BASE_GECKO_HEIGHT * cfg.scale, 1);
+  geckoPhaseOn = true;
+  geckoTimer = flashTimer = 0;
+  refreshMondrian();
+  loadMap(cfg.mapFile);
+  applySpawn(cfg.spawn);
+}
+
+// ---------------- In-headset panel ----------------
+const panelCanvas = document.createElement('canvas');
+panelCanvas.width = 1024; panelCanvas.height = 768;
+const pctx = panelCanvas.getContext('2d');
+const panelTexture = new THREE.CanvasTexture(panelCanvas);
+panelTexture.colorSpace = THREE.SRGBColorSpace;
+panelTexture.anisotropy = MAX_ANISO;
+const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9),
+  new THREE.MeshBasicMaterial({ map: panelTexture, depthTest: false, depthWrite: false, toneMapped: false }));
+panel.renderOrder = 100;
+panel.visible = false;
+playerRig.add(panel);
+
+let buttons = [], placeFrames = 0, lastSecond = -1;
+
+function mapsLoading() {
+  return trials.some(t => !maps.get(t.mapFile) || maps.get(t.mapFile).state === 'loading');
+}
+function mapsFailed() {
+  return trials.some(t => maps.get(t.mapFile) && maps.get(t.mapFile).state === 'failed');
+}
+
+function text(str, y, size, color) {
+  pctx.fillStyle = color || '#fff';
+  pctx.font = size + 'px sans-serif';
+  pctx.fillText(str, 512, y);
+}
+function button(label, y, h, action, on) {
+  const b = { x: 212, y, w: 600, h, action };
+  pctx.fillStyle = on ? '#0078d4' : '#333';
+  pctx.fillRect(b.x, b.y, b.w, b.h);
+  pctx.strokeStyle = '#888'; pctx.lineWidth = 3;
+  pctx.strokeRect(b.x, b.y, b.w, b.h);
+  text(label, y + h / 2, 42);
+  if (action) buttons.push(b);
+}
+
+function drawPanel() {
+  buttons = [];
+  pctx.fillStyle = '#111';
+  pctx.fillRect(0, 0, 1024, 768);
+  pctx.textAlign = 'center';
+  pctx.textBaseline = 'middle';
+  const secs = Math.max(0, Math.ceil(stateTimer / 1000));
+
+  if (trialState === 'idle') {
+    text('Ready', 180, 64, '#9cf');
+    text('Point at the button and pull the trigger', 280, 36);
+    if (mapsLoading()) button('Loading maps…', 390, 130, null, false);
+    else button('Start trial', 390, 130, startTrial, true);
+    if (mapsFailed()) text('WARNING: a map failed to load. Tell the researcher.', 600, 34, '#ff6b6b');
+  } else if (trialState === 'q1' || trialState === 'q2') {
+    const first = trialState === 'q1';
+    const options = first ? Q1_OPTIONS : Q2_OPTIONS;
+    text(first ? 'Did you notice anything?' : 'If yes, what did you see?', 90, 52, '#9cf');
+    options.forEach((label, i) => button(label, 150 + i * 105, 90,
+      () => { selected = i; drawPanel(); }, selected === i));
+    text('Time: ' + secs + ' s', 720, 36, '#9cf');
+  } else if (trialState === 'gap') {
+    text('Moving on to trial 2', 320, 60, '#9cf');
+    text('Time: ' + secs + ' s', 430, 44);
+  } else if (trialState === 'done') {
+    text('All done. Thank you!', 340, 60, '#9cf');
+    text('Please tell the researcher.', 440, 40);
+  }
+  panelTexture.needsUpdate = true;
+}
+
+function placePanel() {
+  const yaw = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y;
+  panel.position.set(camera.position.x - Math.sin(yaw) * 1.4,
+    camera.position.y - 0.05, camera.position.z - Math.cos(yaw) * 1.4);
+  panel.rotation.set(0, yaw, 0);
+}
+
+// ---------------- Pointing ----------------
+const raycaster = new THREE.Raycaster();
+
+function clickRay() {
+  if (!panel.visible) return;
+  const hit = raycaster.intersectObject(panel)[0];
+  if (!hit) return;
+  const x = hit.uv.x * 1024, y = (1 - hit.uv.y) * 768;
+  const b = buttons.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+  if (b) b.action();
+}
+
+const controllers = [0, 1].map(i => {
+  const c = renderer.xr.getController(i);
+  const ray = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -2)]),
+    new THREE.LineBasicMaterial({ color: 0x66ccff, depthTest: false }));
+  ray.renderOrder = 101;
+  c.add(ray);
+  c.addEventListener('selectstart', () => {
+    playerRig.updateMatrixWorld(true);
+    const q = c.getWorldQuaternion(new THREE.Quaternion());
+    raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld);
+    raycaster.ray.direction.set(0, 0, -1).applyQuaternion(q);
+    clickRay();
+  });
+  playerRig.add(c);
+  return c;
+});
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (renderer.xr.isPresenting) return;
+  raycaster.setFromCamera(new THREE.Vector2(
+    e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
+  clickRay();
+});
+
+// ---------------- Trial flow ----------------
+function setState(next, duration) {
+  trialState = next;
+  stateTimer = duration || 0;
+  selected = -1;
+  lastSecond = -1;
+  if (next !== 'running') placeFrames = 3;
+  drawPanel();
+}
+
+function startTrial() {
+  if (trialState !== 'idle' || mapsLoading()) return;
+  playAudio();
+  selectTrial(0);
+  trialElapsed = 0;
+  setState('running');
+  setStatus('Trial 1 started.');
+}
+
+function advanceState() {
+  if (trialState === 'q1') {
+    answers[trialIndex].q1 = selected >= 0 ? selected : null;
+    setState('q2', QUESTION_MS);
+  } else if (trialState === 'q2') {
+    answers[trialIndex].q2 = selected >= 0 ? selected : null;
+    if (trialIndex === 0) setState('gap', GAP_MS);
+    else {
+      setState('done');
+      bgm.pause(); bgm.currentTime = 0;
+      $('reveal-btn').style.display = 'block';
+      setStatus('All trials complete. Exit VR, then press "Reveal answers".');
+    }
+  } else if (trialState === 'gap') {
+    selectTrial(1);
+    trialElapsed = 0;
+    setState('running');
+    setStatus('Trial 2 started.');
+  }
+}
+
+// ---------------- Participant view ----------------
+function setParticipantUI(on) {
+  participantView = on;
+  const keepHidden = trialState !== 'idle';
+  $('controls').style.display = on || keepHidden ? 'none' : 'block';
+  $('coords-display').style.display = on ? 'none' : 'block';
+  $('vr-button').style.display = on ? 'none' : 'block';
+}
+
+function prepareParticipantView() {
+  if (trialState === 'idle') {
+    captureSpawn();
+    selectTrial(0);
+  }
+  setParticipantUI(true);
+  lastSecond = -1;
+  placeFrames = 3;
+  drawPanel();
+}
+
+function playAudio() {
+  startStepAudio();
+  if (trialState === 'done') return;
+  bgm.volume = 0.25;
+  bgm.play().catch(err => { assetStatus.audio = 'blocked: ' + err.message; updateHud(); });
+}
+
+let xrSupported = false;
+
+async function enterParticipantView() {
+  if (entering || participantView) return;
+  entering = true;
+  try {
+    if (xrSupported) {
+      const request = navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
+      playAudio();
+      const session = await request;
+      const native = XRWebGLLayer.getNativeFramebufferScaleFactor(session);
+      renderer.xr.setFramebufferScaleFactor(native * XR_QUALITY);
+      prepareParticipantView();
+      await renderer.xr.setSession(session);
+      setStatus('Participant view (VR). Turn your head to steer; push a stick to walk.');
+    } else {
+      playAudio();
+      prepareParticipantView();
+      setStatus('ON-SCREEN TEST MODE, no VR and no per-eye separation. Press Esc to exit.');
+    }
+  } catch (err) {
+    setParticipantUI(false);
+    setStatus('Could not enter VR: ' + err.message);
+  } finally {
+    entering = false;
+  }
+}
+
+function leaveParticipantView() {
+  if (!participantView) return;
+  setParticipantUI(false);
+  bgm.pause();
+  camera.layers.enableAll();
+  camera.position.set(0, cfg.spawn.y, 0);
+  camera.rotation.set(0, 0, 0);
+  camera.fov = 70;
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  setStatus(trialState === 'idle' || trialState === 'done'
+    ? 'Exited participant view.'
+    : 'Paused. Press "Enter participant view" to resume.');
+}
+renderer.xr.addEventListener('sessionend', leaveParticipantView);
+
+// ---------------- Walking shake and footsteps ----------------
+const STEP_LENGTH = 0.55;
+const BOB_UP = 0.028, BOB_SIDE = 0.012;
+let moving = false, walkPhase = 0.5, walkWeight = 0, walkClock = 0;
+let stepScale = 1, stepRate = 1, leftFoot = true;
+let shakeAmount = 1, stepVolume = 0.25;
+let audioCtx = null, noiseBuffer = null, stepBus = null;
+
+function startStepAudio() {
+  if (!audioCtx) {
+    audioCtx = new AudioContext();
+    noiseBuffer = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
+    const d = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+    stepBus = audioCtx.createGain();
+    stepBus.gain.value = 1.0;
+    const lp = audioCtx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 3800;
+    lp.Q.value = 0.4;
+    const comp = audioCtx.createDynamicsCompressor();
+    comp.threshold.value = -18;
+    comp.knee.value = 12;
+    comp.ratio.value = 3;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.12;
+    stepBus.connect(lp).connect(comp).connect(audioCtx.destination);
+  }
+  audioCtx.resume();
+}
+
+// Lighter footstep: higher pitched thump, less deep sub-bass, softer heel emphasis.
+function playStep() {
+  if (!audioCtx || stepVolume <= 0) return;
+  const t = audioCtx.currentTime;
+  const heavy = 0.15 + Math.random() * 0.25;
+  const vel = stepVolume * (0.75 + Math.random() * 0.35);
+  const pan = leftFoot ? -0.18 : 0.18;
+  const panNode = audioCtx.createStereoPanner();
+  panNode.pan.value = pan;
+  panNode.connect(stepBus);
+
+  // Impact transient
+  {
+    const src = audioCtx.createBufferSource();
+    src.buffer = noiseBuffer;
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2200 * (0.9 + Math.random() * 0.25);
+    bp.Q.value = 0.9;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vel * 0.55, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    src.connect(bp).connect(g).connect(panNode);
+    src.start(t, Math.random() * 0.4);
+    src.stop(t + 0.07);
+  }
+  // Body resonance: higher pitch, much lower level, shorter
+  {
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sine';
+    const f0 = 160 * (0.9 + Math.random() * 0.2);
+    osc.frequency.setValueAtTime(f0 * 1.12, t);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 0.8, t + 0.08);
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vel * (0.12 + heavy * 0.18), t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    osc.connect(g).connect(panNode);
+    osc.start(t);
+    osc.stop(t + 0.13);
+  }
+  // Soft scuff
+  {
+    const src = audioCtx.createBufferSource();
+    src.buffer = noiseBuffer;
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 3000 * (0.85 + Math.random() * 0.3);
+    bp.Q.value = 0.6;
+    const g = audioCtx.createGain();
+    const tt = t + 0.010;
+    g.gain.setValueAtTime(0.0001, tt);
+    g.gain.exponentialRampToValueAtTime(vel * (0.08 + (1 - heavy) * 0.10), tt + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.08);
+    src.connect(bp).connect(g).connect(panNode);
+    src.start(tt, Math.random() * 0.5);
+    src.stop(tt + 0.10);
+  }
+}
+
+function wobble(t, seed) {
+  return 0.6 * Math.sin(t * 7.3 + seed) + 0.4 * Math.sin(t * 13.1 + seed * 2.7);
+}
+
+function updateWalkEffects(dt, walking) {
+  walkWeight += ((walking ? 1 : 0) - walkWeight) * Math.min(1, dt * 6);
+  if (walking) {
+    walkClock += dt;
+    const before = Math.floor(walkPhase);
+    walkPhase += dt * cfg.speed / STEP_LENGTH * stepRate;
+    if (Math.floor(walkPhase) > before) {
+      leftFoot = !leftFoot;
+      playStep();
+      stepScale = 0.85 + Math.random() * 0.3;
+      stepRate = 0.95 + Math.random() * 0.1;
+    }
+  } else if (walkWeight < 0.01) {
+    walkPhase = 0.5;
+    walkWeight = 0;
+  }
+  const a = shakeAmount * walkWeight;
+  const inStep = walkPhase - Math.floor(walkPhase);
+  const up = a * stepScale * (BOB_UP * (Math.sin(Math.PI * inStep) - 0.64)
+    + 0.002 * wobble(walkClock, 1));
+  const side = a * (BOB_SIDE * Math.sin(Math.PI * walkPhase) + 0.0015 * wobble(walkClock, 4));
+  const yaw = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y;
+  bobRig.position.set(Math.cos(yaw) * side, up, -Math.sin(yaw) * side);
+}
+
+$('shake').addEventListener('input', e => {
+  shakeAmount = parseFloat(e.target.value);
+  $('shake-val').textContent = Math.round(shakeAmount * 100) + '%';
+});
+$('step-vol').addEventListener('input', e => {
+  stepVolume = parseFloat(e.target.value);
+  $('step-val').textContent = Math.round(stepVolume * 100) + '%';
+});
+
+// ---------------- Movement ----------------
+function stick(gamepad) {
+  const a = gamepad.axes;
+  const x = a.length >= 4 ? a[2] : a[0] || 0;
+  const y = a.length >= 4 ? a[3] : a[1] || 0;
+  return { x: Math.abs(x) < MOVE_DEADZONE ? 0 : x, y: Math.abs(y) < MOVE_DEADZONE ? 0 : y };
+}
+
+function processMovement(dt) {
+  let x = 0, y = 0, turn = 0;
+  if (renderer.xr.isPresenting) {
+    let right = { x: 0, y: 0 };
+    for (const src of renderer.xr.getSession().inputSources) {
+      if (!src.gamepad) continue;
+      if (src.handedness === 'left') ({ x, y } = stick(src.gamepad));
+      else if (src.handedness === 'right') right = stick(src.gamepad);
+    }
+    if (!x && !y) ({ x, y } = right);
+  } else {
+    if (keys.w) y = -1;
+    if (keys.s) y = 1;
+    if (keys.a) x = -1;
+    if (keys.d) x = 1;
+    if (keys.arrowleft) turn = -1;
+    if (keys.arrowright) turn = 1;
+  }
+  if (!x && !y && !turn) return;
+
+  playerRig.rotation.y -= turn * TURN_SPEED * dt;
+  if (x || y) {
+    const headYaw = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y;
+    const yaw = playerRig.rotation.y + headYaw;
+    const move = new THREE.Vector3(
+      Math.sin(yaw) * y + Math.cos(yaw) * x, 0,
+      Math.cos(yaw) * y - Math.sin(yaw) * x);
+    move.normalize().multiplyScalar(cfg.speed * dt);
+    moveWithCollision(move.x, move.z);
+    moving = true;
+  }
+  updateCoords();
+}
+
+// ---------------- Render loop ----------------
+function render(time) {
+  const dtMs = lastTime ? Math.min(time - lastTime, 100) : 0;
+  lastTime = time;
+  const inVR = renderer.xr.isPresenting;
+  const running = trialState === 'running';
+  const showWorld = running || trialState === 'idle';
+  const stimuli = participantView ? running : showWorld;
+
+  moving = false;
+  processMovement(dtMs / 1000);
+  updateWalkEffects(dtMs / 1000, moving && showWorld);
+  showMap(showWorld);
+  if (showWorld) maps.get(cfg.mapFile)?.advanceGecko?.(dtMs / 1000);
+
+  if (stimuli) {
+    geckoTimer += dtMs;
+    if (geckoTimer >= (geckoPhaseOn ? GECKO_ON_MS : GECKO_OFF_MS)) {
+      geckoTimer = 0;
+      geckoPhaseOn = !geckoPhaseOn;
+    }
+    flashTimer += dtMs;
+    if (flashTimer >= 1000 / cfg.flashHz) {
+      flashTimer %= 1000 / cfg.flashHz;
+      refreshMondrian();
+    }
+  }
+  const ramp = Math.min(cfg.ramp * 1000, GECKO_ON_MS / 2);
+  const envelope = ramp > 0 ? THREE.MathUtils.clamp(Math.min(geckoTimer, GECKO_ON_MS - geckoTimer) / ramp, 0, 1) : 1;
+  geckoMaterial.opacity = cfg.opacity * envelope;
+  mask.visible = stimuli;
+  geckoMesh.visible = stimuli && geckoPhaseOn && !!cfg.targetFile;
+
+  panel.visible = participantView && !running;
+  controllers.forEach(c => c.visible = panel.visible);
+
+  if (participantView) {
+    if (running) {
+      trialElapsed += dtMs;
+      if (trialElapsed >= cfg.durationMin * 60000) setState('q1', QUESTION_MS);
+    } else if (trialState === 'q1' || trialState === 'q2' || trialState === 'gap') {
+      stateTimer -= dtMs;
+      const second = Math.ceil(stateTimer / 1000);
+      if (second !== lastSecond) { lastSecond = second; drawPanel(); }
+      if (stateTimer <= 0) advanceState();
+    }
+    if (placeFrames > 0 && --placeFrames === 0) placePanel();
+  }
+
+  camera.layers.enableAll();
+  if (inVR) {
+    const eyes = renderer.xr.getCamera().cameras;
+    if (eyes.length >= 2) {
+      [[eyes[0], cfg.maskOnLeft, cfg.geckoOnLeft], [eyes[1], cfg.maskOnRight, cfg.geckoOnRight]]
+        .forEach(([eye, showMask, showGecko]) => {
+          eye.layers.set(LAYER_WORLD);
+          if (showMask) eye.layers.enable(LAYER_MASK);
+          if (showGecko) eye.layers.enable(LAYER_GECKO);
+        });
+    }
+  }
+
+  vignetteGrainPass.uniforms.time.value = time * 0.001;
+
+  if (inVR) {
+    renderer.render(scene, camera);
+  } else {
+    composer.render();
+  }
+}
+
+// ---------------- Controls ----------------
+function bindRange(id, key, trial, format, after) {
+  const el = $(id);
+  const apply = () => {
+    trials[trial][key] = parseFloat(el.value);
+    $(id + '-val').textContent = format(trials[trial][key]);
+  };
+  el.addEventListener('input', () => {
+    apply();
+    if (trialIndex === trial) geckoMesh.scale.set(BASE_GECKO_WIDTH * cfg.scale, BASE_GECKO_HEIGHT * cfg.scale, 1);
+    if (after) after();
+  });
+  apply();
+}
+
+function bindSpawn(prefix, trial) {
+  const names = ['x', 'y', 'z', 'rot', 'fwd'];
+  const apply = () => {
+    const [x, y, z, rot, fwd] = names.map(n => parseFloat($(prefix + '-spawn-' + n).value) || 0);
+    trials[trial].spawn = { x, y: y || 1.6, z, rotY: rot * Math.PI / 180, forward: fwd };
+    if (trialIndex === trial) applySpawn(trials[trial].spawn);
+  };
+  names.forEach(n => $(prefix + '-spawn-' + n).addEventListener('input', apply));
+  apply();
+}
+
+['t1', 't2'].forEach((p, i) => {
+  bindSpawn(p, i);
+  bindRange(p + '-scale', 'scale', i, v => v.toFixed(2) + '×');
+  bindRange(p + '-flash', 'flashHz', i, v => v + ' Hz');
+  bindRange(p + '-speed', 'speed', i, v => v.toFixed(1) + ' m/s');
+  bindRange(p + '-duration', 'durationMin', i, v => v + ' min');
+  ['mask-left:maskOnLeft', 'mask-right:maskOnRight'].concat(i === 0 ? ['gecko-left:geckoOnLeft', 'gecko-right:geckoOnRight'] : [])
+    .forEach(pair => {
+      const [id, key] = pair.split(':');
+      const el = $(p + '-' + id);
+      trials[i][key] = el.checked;
+      el.addEventListener('change', () => trials[i][key] = el.checked);
+    });
+  $(p + '-map').addEventListener('change', e => { trials[i].mapFile = e.target.value.trim(); loadMap(trials[i].mapFile); });
+});
+bindRange('t1-opacity', 'opacity', 0, v => v.toFixed(2));
+bindRange('t1-blur', 'blur', 0, v => v + ' px', buildGeckoTexture);
+bindRange('t1-cutoff', 'cutoff', 0, v => v, buildGeckoTexture);
+bindRange('t1-ramp', 'ramp', 0, v => v.toFixed(2) + ' s');
+$('t1-target').addEventListener('change', e => { trials[0].targetFile = e.target.value.trim(); loadGeckoImage(trials[0].targetFile); });
+
+document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + btn.dataset.tab));
+  selectTrial(Number(btn.dataset.tab));
+}));
+
+$('exposure').addEventListener('input', e => {
+  renderer.toneMappingExposure = parseFloat(e.target.value);
+  $('exposure-val').textContent = renderer.toneMappingExposure.toFixed(2);
+});
+
+function toggleControls() {
+  const collapsed = $('controls').classList.toggle('collapsed');
+  $('controls-toggle').textContent = collapsed ? '+' : '–';
+}
+$('controls-toggle').addEventListener('click', toggleControls);
+
+addEventListener('keydown', e => {
+  if (e.target.matches('input[type="text"]')) return;
+  if (e.key === 'Escape' && !renderer.xr.isPresenting) { leaveParticipantView(); return; }
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (participantView) return;
+  if (k === 'c') toggleControls();
+  if ('ijkluo'.includes(k) && k.length === 1) {
+    const yaw = playerRig.rotation.y, s = 0.25;
+    const f = (k === 'i') - (k === 'k'), r = (k === 'l') - (k === 'j');
+    const dx = (-Math.sin(yaw) * f + Math.cos(yaw) * r) * s;
+    const dz = (-Math.cos(yaw) * f - Math.sin(yaw) * r) * s;
+    moveWithCollision(dx, dz);
+    playerRig.position.y += ((k === 'u') - (k === 'o')) * s;
+    updateCoords();
+  }
+});
+addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+addEventListener('blur', () => Object.keys(keys).forEach(k => keys[k] = false));
+addEventListener('resize', () => {
+  if (renderer.xr.isPresenting) return;
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  ssaoPass.setSize(innerWidth, innerHeight);
+});
+
+// ---------------- Answers ----------------
+function answersText() {
+  const pick = (opts, v) => v === null ? '(no answer)' : opts[v];
+  const lines = ['CFS Experiment — Recorded Answers', 'Timestamp: ' + new Date().toISOString()];
+  answers.forEach((a, i) => lines.push('', 'Trial ' + (i + 1) + ':',
+    '  Q1 (Did you notice anything?): ' + pick(Q1_OPTIONS, a.q1),
+    '  Q2 (If yes, what did you see?): ' + pick(Q2_OPTIONS, a.q2)));
+  return lines.join('\n');
+}
+$('reveal-btn').addEventListener('click', () => {
+  $('answers-text').textContent = answersText();
+  $('answers-panel').style.display = 'block';
+});
+$('close-answers-btn').addEventListener('click', () => $('answers-panel').style.display = 'none');
+$('download-answers-btn').addEventListener('click', () => {
+  const url = URL.createObjectURL(new Blob([answersText()], { type: 'text/plain' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'cfs_answers_' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+// ---------------- Start ----------------
+function audioReady() { assetStatus.audio = 'OK'; updateHud(); }
+function audioFailed() { assetStatus.audio = 'FAILED – check audio.mp3 is next to this HTML file'; updateHud(); }
+bgm.addEventListener('canplay', audioReady);
+bgm.addEventListener('error', audioFailed);
+if (bgm.error) audioFailed(); else if (bgm.readyState >= 3) audioReady();
+
+trials.forEach(t => loadMap(t.mapFile));
+loadGeckoImage(trials[0].targetFile);
+selectTrial(0);
+drawPanel();
+renderer.setAnimationLoop(render);
+$('vr-button').addEventListener('click', enterParticipantView);
+setStatus('Checking for VR…');
+(navigator.xr ? navigator.xr.isSessionSupported('immersive-vr') : Promise.resolve(false))
+  .catch(() => false)
+  .then(ok => {
+    xrSupported = ok;
+    setStatus(ok ? 'VR available ✓' : 'No VR detected. The button opens an on-screen test mode.');
+  });
+</script>
+</body>
+</html>
