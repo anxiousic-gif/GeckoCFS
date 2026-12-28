@@ -161,6 +161,7 @@
 
 <script type="module">
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -404,6 +405,72 @@ function refreshMapStatus() {
   updateHud();
 }
 
+// Only combine opaque, unparented hall pieces. Doors, glass and the rig stay separate.
+function batchHall(root) {
+  if (!root.getObjectByName('Door_B_Hinge') || !root.getObjectByName('Door_A_Hinge')) return;
+  const bins = new Map();
+  for (const o of root.children) {
+    if (!o.isMesh || o.children.length || o.isSkinnedMesh || o.isInstancedMesh ||
+        o.morphTargetInfluences || Array.isArray(o.material) || o.material.transparent) continue;
+    o.updateMatrix();
+    if (o.matrix.determinant() <= 0) continue;
+    const key = o.material.uuid + ':' + Math.floor(o.position.z / 6);
+    if (!bins.has(key)) bins.set(key, []);
+    bins.get(key).push(o);
+  }
+  for (const parts of bins.values()) {
+    if (parts.length < 2) continue;
+    const copies = parts.map(o => o.geometry.clone().applyMatrix4(o.matrix));
+    const geo = mergeGeometries(copies, false);
+    copies.forEach(g => g.dispose());
+    if (!geo) continue;
+    const group = new THREE.Mesh(geo, parts[0].material);
+    group.name = 'Hall_' + group.material.name;
+    group.castShadow = true;
+    group.receiveShadow = true;
+    root.add(group);
+    parts.forEach(o => root.remove(o));
+  }
+}
+
+// World-space animal only. The trial's eye-specific PNG and mask stay head-locked.
+function bindWallGecko(entry, clips) {
+  const anchor = entry.root.getObjectByName('B_Wall_Gecko');
+  if (!anchor) return;
+  const mixer = new THREE.AnimationMixer(anchor);
+  const idle = THREE.AnimationClip.findByName(clips, 'Gecko_Breathing_TailIdle');
+  const face = THREE.AnimationClip.findByName(clips, 'Mesh_0Action');
+  if (!idle) return;
+  const body = mixer.clipAction(idle).play();
+  if (face) mixer.clipAction(face).play();
+  const shade = anchor.getObjectByName('Wall_Contact')?.material;
+  if (shade) {
+    shade.depthWrite = false;
+    shade.polygonOffset = true;
+    shade.polygonOffsetFactor = -1;
+    shade.polygonOffsetUnits = -1;
+    shade.toneMapped = false;
+    shade.map.anisotropy = 1;
+  }
+  anchor.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = false; // do not bake an animated outline into the static hall shadow
+    if (o.isSkinnedMesh) {
+      o.material.side = THREE.FrontSide;
+      if (o.material.roughnessMap) o.material.roughnessMap.anisotropy = Math.min(4, MAX_ANISO);
+    }
+  });
+  mixer.update(0);
+  entry.advanceGecko = seconds => {
+    mixer.update(seconds);
+    if (!shade?.map) return;
+    // 10 s of projected soft contact, 15 samples/s, grouped into ten columns.
+    const frame = Math.round(body.time * 150 / idle.duration) % 150;
+    shade.map.offset.set((frame % 10) / 10, Math.floor(frame / 10) / 15);
+  };
+}
+
+
 function loadMap(url) {
   const existing = maps.get(url);
   if (existing && existing.state !== 'failed') { refreshMapStatus(); return; }
@@ -416,7 +483,7 @@ function loadMap(url) {
     entry.root.visible = false;
     entry.root.traverse(o => {
       if (!o.isMesh) return;
-      o.frustumCulled = false;
+      o.frustumCulled = !o.isSkinnedMesh && !o.morphTargetInfluences;
       o.castShadow = ![].concat(o.material).some(m => m.transparent);   // glass casts no shadow
       o.receiveShadow = true;
       [].concat(o.material).forEach(m => {
@@ -425,6 +492,8 @@ function loadMap(url) {
         m.needsUpdate = true;
       });
     });
+    batchHall(entry.root);
+    bindWallGecko(entry, gltf.animations);
     scene.add(entry.root);
     const box = new THREE.Box3().setFromObject(entry.root);
     const size = box.getSize(new THREE.Vector3());
@@ -805,6 +874,7 @@ function render(time) {
 
   processMovement(dtMs / 1000);
   showMap(showWorld);
+  if (showWorld) maps.get(cfg.mapFile)?.advanceGecko?.(dtMs / 1000);
 
   if (stimuli) {
     geckoTimer += dtMs;
