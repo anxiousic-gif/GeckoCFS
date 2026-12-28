@@ -190,9 +190,11 @@ const Q1_OPTIONS = ['Yes', 'No'];
 const Q2_OPTIONS = ['A dog', 'A gecko', 'A tree', 'Others', "I didn't see anything"];
 const LIBS = 'https://unpkg.com/three@0.160.0/examples/jsm/libs/';
 
-const PLAYER_RADIUS = 0.25;
+const PLAYER_RADIUS = 0.30;
 const PLAYER_HEIGHT = 1.7;
-const COLLISION_MIN_SIZE = 0.15;
+const WALL_MIN_HEIGHT = 1.2;     // only meshes at least this tall count as walls
+const WALL_MIN_THICKNESS = 0.05; // wall must be thicker than this in the thin axis
+const WALL_MAX_THICKNESS = 1.0;  // wall must be thinner than this in the thin axis
 
 // ---------------- State ----------------
 function makeTrialConfig(mapFile, targetFile) {
@@ -280,7 +282,6 @@ ssaoPass.maxDistance = 0.15;
 ssaoPass.output = SSAOPass.OUTPUT.Default;
 composer.addPass(ssaoPass);
 
-// Vignette + film grain
 const VignetteGrainShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -533,26 +534,22 @@ function bindWallGecko(entry, clips) {
   };
 }
 
-// ---------------- PBR material upgrade for realism ----------------
+// ---------------- PBR material upgrade ----------------
 function upgradeMaterials(root) {
   root.traverse(o => {
     if (!o.isMesh) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     mats.forEach(m => {
       if (!m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial) return;
-      // Ensure maps are sRGB where appropriate
       if (m.map) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = MAX_ANISO; }
       if (m.emissiveMap) { m.emissiveMap.colorSpace = THREE.SRGBColorSpace; m.emissiveMap.anisotropy = MAX_ANISO; }
-      if (m.normalMap) { m.normalMap.anisotropy = MAX_ANISO; }
+      if (m.normalMap) m.normalMap.anisotropy = MAX_ANISO;
       if (m.roughnessMap) m.roughnessMap.anisotropy = MAX_ANISO;
       if (m.metalnessMap) m.metalnessMap.anisotropy = MAX_ANISO;
       if (m.aoMap) m.aoMap.anisotropy = MAX_ANISO;
-      // Sensible defaults when maps are missing
       if (m.roughness === undefined || m.roughness === 1) m.roughness = 0.75;
       if (m.metalness === undefined) m.metalness = 0.0;
-      // Boost env reflections a touch so walls/floors pick up the room env
       m.envMapIntensity = 0.85;
-      // Enable normal-map detail
       if (m.normalMap && m.normalScale) m.normalScale.set(1.0, 1.0);
       m.needsUpdate = true;
     });
@@ -562,72 +559,99 @@ function upgradeMaterials(root) {
   });
 }
 
-// ---------------- Collision ----------------
-const playerBox = new THREE.Box3();
+// ---------------- Collision (walls only, gentle clamp) ----------------
 const _sizeVec = new THREE.Vector3();
 
-function updatePlayerBox() {
-  const x = playerRig.position.x, z = playerRig.position.z;
-  playerBox.min.set(x - PLAYER_RADIUS, 0, z - PLAYER_RADIUS);
-  playerBox.max.set(x + PLAYER_RADIUS, PLAYER_HEIGHT, z + PLAYER_RADIUS);
-  return playerBox;
-}
-
-function overlaps(a, b) {
-  return a.min.x < b.max.x && a.max.x > b.min.x &&
-         a.min.z < b.max.z && a.max.z > b.min.z &&
-         a.min.y < b.max.y && a.max.y > b.min.y;
-}
-
-function buildColliders(root) {
-  const colliders = [];
+// A wall is tall, and thin in exactly one horizontal axis.
+function buildWallColliders(root) {
+  const walls = [];
   root.updateMatrixWorld(true);
   root.traverse(o => {
     if (!o.isMesh || o.isSkinnedMesh) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     if (mats.some(m => m.transparent)) return;
+
     const box = new THREE.Box3().setFromObject(o);
     box.getSize(_sizeVec);
-    if (_sizeVec.x < COLLISION_MIN_SIZE && _sizeVec.z < COLLISION_MIN_SIZE) return;
-    if (_sizeVec.x > 10 && _sizeVec.z > 10 && _sizeVec.y < 0.5) return;
-    if (box.min.y > 2.5) return;
-    colliders.push(box.clone());
+    const sx = _sizeVec.x, sy = _sizeVec.y, sz = _sizeVec.z;
+
+    // Must be tall enough to block the player
+    if (sy < WALL_MIN_HEIGHT) return;
+    // Must be thin in one horizontal axis and long in the other
+    const thinX = sx < WALL_MAX_THICKNESS && sz > WALL_MAX_THICKNESS;
+    const thinZ = sz < WALL_MAX_THICKNESS && sx > WALL_MAX_THICKNESS;
+    if (!thinX && !thinZ) return;
+    // Thickness sanity
+    if ((thinX && sx < WALL_MIN_THICKNESS) || (thinZ && sz < WALL_MIN_THICKNESS)) return;
+    // Must overlap the player's height range (don't block on high beams)
+    if (box.min.y > PLAYER_HEIGHT || box.max.y < 0.1) return;
+
+    walls.push({ box, thinX, thinZ });
   });
-  return colliders;
+  return walls;
 }
 
+// Move the player, but only clamp against wall faces. Never teleport.
 function moveWithCollision(dx, dz) {
   const entry = maps.get(cfg.mapFile);
-  const colliders = entry?.colliders;
-  if (!colliders || colliders.length === 0) {
+  const walls = entry?.walls;
+  if (!walls || walls.length === 0) {
     playerRig.position.x += dx;
     playerRig.position.z += dz;
     return;
   }
-  if (dx !== 0) {
-    playerRig.position.x += dx;
-    let box = updatePlayerBox();
-    for (const c of colliders) {
-      if (!overlaps(box, c)) continue;
-      playerRig.position.x = dx > 0 ? c.min.x - PLAYER_RADIUS : c.max.x + PLAYER_RADIUS;
-      box = updatePlayerBox();
+
+  const px = playerRig.position.x + dx;
+  const pz = playerRig.position.z + dz;
+  let nx = px, nz = pz;
+
+  for (const w of walls) {
+    const b = w.box;
+    // Quick reject: if player isn't near this wall's Y range, skip
+    if (b.min.y > PLAYER_HEIGHT || b.max.y < 0.0) continue;
+
+    // Player's X range and Z range
+    const pMinX = nx - PLAYER_RADIUS, pMaxX = nx + PLAYER_RADIUS;
+    const pMinZ = nz - PLAYER_RADIUS, pMaxZ = nz + PLAYER_RADIUS;
+
+    // Overlap test (strict: touching is allowed)
+    if (pMaxX <= b.min.x || pMinX >= b.max.x) continue;
+    if (pMaxZ <= b.min.z || pMinZ >= b.max.z) continue;
+
+    // Overlap! Resolve along the wall's thin axis only.
+    if (w.thinX) {
+      // Wall runs along Z, thin in X. Push player out along X.
+      if (playerRig.position.x <= (b.min.x + b.max.x) * 0.5) {
+        nx = b.min.x - PLAYER_RADIUS;
+      } else {
+        nx = b.max.x + PLAYER_RADIUS;
+      }
+    } else if (w.thinZ) {
+      // Wall runs along X, thin in Z. Push player out along Z.
+      if (playerRig.position.z <= (b.min.z + b.max.z) * 0.5) {
+        nz = b.min.z - PLAYER_RADIUS;
+      } else {
+        nz = b.max.z + PLAYER_RADIUS;
+      }
     }
   }
-  if (dz !== 0) {
-    playerRig.position.z += dz;
-    let box = updatePlayerBox();
-    for (const c of colliders) {
-      if (!overlaps(box, c)) continue;
-      playerRig.position.z = dz > 0 ? c.min.z - PLAYER_RADIUS : c.max.z + PLAYER_RADIUS;
-      box = updatePlayerBox();
-    }
+
+  // Only apply if we actually moved a reasonable distance (avoid huge jumps)
+  const stepX = nx - playerRig.position.x;
+  const stepZ = nz - playerRig.position.z;
+  if (Math.abs(stepX) < 2 && Math.abs(stepZ) < 2) {
+    playerRig.position.x = nx;
+    playerRig.position.z = nz;
+  } else {
+    // Fallback: don't move at all this frame (prevents pop-out)
+    // (the player was already inside a wall somehow)
   }
 }
 
 function loadMap(url) {
   const existing = maps.get(url);
   if (existing && existing.state !== 'failed') { refreshMapStatus(); return; }
-  const entry = { state: 'loading', root: null, note: 'loading…', colliders: [] };
+  const entry = { state: 'loading', root: null, note: 'loading…', walls: [] };
   maps.set(url, entry);
   refreshMapStatus();
 
@@ -638,13 +662,13 @@ function loadMap(url) {
     batchHall(entry.root);
     bindWallGecko(entry, gltf.animations);
     scene.add(entry.root);
-    entry.colliders = buildColliders(entry.root);
+    entry.walls = buildWallColliders(entry.root);
     const box = new THREE.Box3().setFromObject(entry.root);
     const size = box.getSize(new THREE.Vector3());
     entry.state = 'ok';
     entry.box = box;
     entry.note = 'OK, size ' + size.x.toFixed(1) + ' × ' + size.y.toFixed(1) + ' × ' + size.z.toFixed(1) +
-      ' m, colliders ' + entry.colliders.length;
+      ' m, walls ' + entry.walls.length;
     refreshMapStatus();
     drawPanel();
   }, ev => {
@@ -978,7 +1002,7 @@ function startStepAudio() {
     stepBus.gain.value = 1.0;
     const lp = audioCtx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 3200;
+    lp.frequency.value = 3800;
     lp.Q.value = 0.4;
     const comp = audioCtx.createDynamicsCompressor();
     comp.threshold.value = -18;
@@ -991,60 +1015,64 @@ function startStepAudio() {
   audioCtx.resume();
 }
 
+// Lighter footstep: higher pitched thump, less deep sub-bass, softer heel emphasis.
 function playStep() {
   if (!audioCtx || stepVolume <= 0) return;
   const t = audioCtx.currentTime;
-  const heavy = 0.35 + Math.random() * 0.35;
+  const heavy = 0.15 + Math.random() * 0.25;
   const vel = stepVolume * (0.75 + Math.random() * 0.35);
   const pan = leftFoot ? -0.18 : 0.18;
   const panNode = audioCtx.createStereoPanner();
   panNode.pan.value = pan;
   panNode.connect(stepBus);
 
+  // Impact transient
   {
     const src = audioCtx.createBufferSource();
     src.buffer = noiseBuffer;
     const bp = audioCtx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = 1700 * (0.9 + Math.random() * 0.25);
+    bp.frequency.value = 2200 * (0.9 + Math.random() * 0.25);
     bp.Q.value = 0.9;
     const g = audioCtx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vel * 0.5, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(vel * 0.55, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
     src.connect(bp).connect(g).connect(panNode);
     src.start(t, Math.random() * 0.4);
-    src.stop(t + 0.08);
+    src.stop(t + 0.07);
   }
+  // Body resonance: higher pitch, much lower level, shorter
   {
     const osc = audioCtx.createOscillator();
     osc.type = 'sine';
-    const f0 = 95 * (0.9 + Math.random() * 0.2);
-    osc.frequency.setValueAtTime(f0 * 1.15, t);
-    osc.frequency.exponentialRampToValueAtTime(f0 * 0.7, t + 0.12);
+    const f0 = 160 * (0.9 + Math.random() * 0.2);
+    osc.frequency.setValueAtTime(f0 * 1.12, t);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 0.8, t + 0.08);
     const g = audioCtx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vel * (0.35 + heavy * 0.5), t + 0.006);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    g.gain.exponentialRampToValueAtTime(vel * (0.12 + heavy * 0.18), t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
     osc.connect(g).connect(panNode);
     osc.start(t);
-    osc.stop(t + 0.18);
+    osc.stop(t + 0.13);
   }
+  // Soft scuff
   {
     const src = audioCtx.createBufferSource();
     src.buffer = noiseBuffer;
     const bp = audioCtx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = 2600 * (0.85 + Math.random() * 0.3);
+    bp.frequency.value = 3000 * (0.85 + Math.random() * 0.3);
     bp.Q.value = 0.6;
     const g = audioCtx.createGain();
-    const tt = t + 0.012;
+    const tt = t + 0.010;
     g.gain.setValueAtTime(0.0001, tt);
-    g.gain.exponentialRampToValueAtTime(vel * (0.10 + (1 - heavy) * 0.14), tt + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.09);
+    g.gain.exponentialRampToValueAtTime(vel * (0.08 + (1 - heavy) * 0.10), tt + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.08);
     src.connect(bp).connect(g).connect(panNode);
     src.start(tt, Math.random() * 0.5);
-    src.stop(tt + 0.11);
+    src.stop(tt + 0.10);
   }
 }
 
@@ -1193,7 +1221,6 @@ function render(time) {
   vignetteGrainPass.uniforms.time.value = time * 0.001;
 
   if (inVR) {
-    // WebXR: bypass composer (it doesn't support XR framebuffers cleanly)
     renderer.render(scene, camera);
   } else {
     composer.render();
@@ -1290,6 +1317,97 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
   ssaoPass.setSize(innerWidth, innerHeight);
+});
+
+// ---------------- Answers ----------------
+function answersText() {
+  const pick = (opts, v) => v === null ? '(no answer)' : opts[v];
+  const lines = ['CFS Experiment — Recorded Answers', 'Timestamp: ' + new Date().toISOString()];
+  answers.forEach((a, i) => lines.push('', 'Trial ' + (i + 1) + ':',
+    '  Q1 (Did you notice anything?): ' + pick(Q1_OPTIONS, a.q1),
+    '  Q2 (If yes, what did you see?): ' + pick(Q2_OPTIONS, a.q2)));
+  return lines.join('\n');
+}
+$('reveal-btn').addEventListener('click', () => {
+  $('answers-text').textContent = answersText();
+  $('answers-panel').style.display = 'block';
+});
+$('close-answers-btn').addEventListener('click', () => $('answers-panel').style.display = 'none');
+$('download-answers-btn').addEventListener('click', () => {
+  const url = URL.createObjectURL(new Blob([answersText()], { type: 'text/plain' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'cfs_answers_' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+// ---------------- Start ----------------
+function audioReady() { assetStatus.audio = 'OK'; updateHud(); }
+function audioFailed() { assetStatus.audio = 'FAILED – check audio.mp3 is next to this HTML file'; updateHud(); }
+bgm.addEventListener('canplay', audioReady);
+bgm.addEventListener('error', audioFailed);
+if (bgm.error) audioFailed(); else if (bgm.readyState >= 3) audioReady();
+
+trials.forEach(t => loadMap(t.mapFile));
+loadGeckoImage(trials[0].targetFile);
+selectTrial(0);
+drawPanel();
+renderer.setAnimationLoop(render);
+$('vr-button').addEventListener('click', enterParticipantView);
+setStatus('Checking for VR…');
+(navigator.xr ? navigator.xr.isSessionSupported('immersive-vr') : Promise.resolve(false))
+  .catch(() => false)
+  .then(ok => {
+    xrSupported = ok;
+    setStatus(ok ? 'VR available ✓' : 'No VR detected. The button opens an on-screen test mode.');
+  });
+</script>
+</body>
+</html>buildGeckoTexture);
+bindRange('t1-ramp', 'ramp', 0, v => v.toFixed(2) + ' s');
+$('t1-target').addEventListener('change', e => { trials[0].targetFile = e.target.value.trim(); loadGeckoImage(trials[0].targetFile); });
+
+document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + btn.dataset.tab));
+  selectTrial(Number(btn.dataset.tab));
+}));
+
+$('exposure').addEventListener('input', e => {
+  renderer.toneMappingExposure = parseFloat(e.target.value);
+  $('exposure-val').textContent = renderer.toneMappingExposure.toFixed(2);
+});
+
+function toggleControls() {
+  const collapsed = $('controls').classList.toggle('collapsed');
+  $('controls-toggle').textContent = collapsed ? '+' : '–';
+}
+$('controls-toggle').addEventListener('click', toggleControls);
+
+addEventListener('keydown', e => {
+  if (e.target.matches('input[type="text"]')) return;   // typing must not move the player
+  if (e.key === 'Escape' && !renderer.xr.isPresenting) { leaveParticipantView(); return; }
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (participantView) return;
+  if (k === 'c') toggleControls();
+  if ('ijkluo'.includes(k) && k.length === 1) {
+    const yaw = playerRig.rotation.y, s = 0.25;
+    const f = (k === 'i') - (k === 'k'), r = (k === 'l') - (k === 'j');
+    playerRig.position.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * s;
+    playerRig.position.z += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * s;
+    playerRig.position.y += ((k === 'u') - (k === 'o')) * s;
+    updateCoords();
+  }
+});
+addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+addEventListener('blur', () => Object.keys(keys).forEach(k => keys[k] = false));
+addEventListener('resize', () => {
+  if (renderer.xr.isPresenting) return;
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
 });
 
 // ---------------- Answers ----------------
