@@ -206,7 +206,7 @@ let stateTimer = 0, trialElapsed = 0, selected = -1;
 let geckoPhaseOn = true, geckoTimer = 0, flashTimer = 0, lastTime = 0;
 const answers = [{ q1: null, q2: null }, { q1: null, q2: null }];
 const keys = {};
-const assetStatus = { map1: 'loading…', map2: 'loading…', gecko: 'loading…', audio: 'loading…' };
+const assetStatus = { map1: 'loading…', map2: 'loading…', gecko: 'loading…', audio: 'loading…', steps: 'loading…', hands: 'loading…' };
 let statusMessage = '';
 
 const $ = id => document.getElementById(id);
@@ -216,7 +216,8 @@ const bgm = $('bgm');
 function updateHud() {
   $('hud').textContent = 'Status: ' + statusMessage +
     '\nMap 1: ' + assetStatus.map1 + '\nMap 2: ' + assetStatus.map2 +
-    '\nGecko: ' + assetStatus.gecko + '\nAudio: ' + assetStatus.audio;
+    '\nGecko: ' + assetStatus.gecko + '\nAudio: ' + assetStatus.audio +
+    '\nFootsteps: ' + assetStatus.steps + '\nHands: ' + assetStatus.hands;
 }
 function setStatus(msg) { statusMessage = msg; updateHud(); console.log('[CFS] ' + msg); }
 
@@ -1043,30 +1044,34 @@ const BOB_HEIGHT = 0.022, BOB_SWAY = 0.015;   // metres either side of centre at
 let shakeAmount = 1, stepVolume = 0.6;
 let walked = 0, walkRightX = 1, walkRightZ = 0;   // set by processMovement
 let stepPhase = 0.5, walkBlend = 0;               // phase: one unit per step
-let audioCtx = null, stepGain = null, stepSounds = [];
+// Footsteps come from steps.mp3 (keep it next to this HTML file).
+// A short file (under 1 s, a single step) plays once on every step.
+// A longer file (a walking recording) loops while you walk and stops when you stop.
+const SINGLE_STEP_MAX = 1.0;   // seconds
+let audioCtx = null, stepGain = null, stepBuffer = null, stepLoop = null;
+let stepStart = 0, stepEnd = 0;   // the part of the file without silence at either end
 
-// Synthesised heel strike + toe contact on a hard hall floor (no sound file needed)
-function makeStepSound(ctx) {
-  const rate = ctx.sampleRate;
-  const buf = ctx.createBuffer(1, Math.floor(rate * 0.28), rate);
-  const d = buf.getChannelData(0);
-  const thud = 65 + Math.random() * 25;
-  const toeAt = 0.065 + Math.random() * 0.03;
-  const toeLevel = 0.25 + Math.random() * 0.15;
-  let low = 0, mid = 0;
-  for (let i = 0; i < d.length; i++) {
-    const t = i / rate, n = Math.random() * 2 - 1;
-    low += 0.08 * (n - low);
-    mid += 0.35 * (n - mid);
-    const attack = Math.min(1, t / 0.004);
-    let v = attack * (low * 1.8 * Math.exp(-t / 0.035) +
-      0.5 * Math.sin(2 * Math.PI * thud * t) * Math.exp(-t / 0.03) +
-      (n - mid) * 0.12 * Math.exp(-t / 0.008));
-    const u = t - toeAt;
-    if (u > 0) v += Math.min(1, u / 0.006) * (mid - low) * toeLevel * Math.exp(-u / 0.025);
-    d[i] = Math.max(-1, Math.min(1, v * 0.8));
-  }
-  return buf;
+const stepFile = fetch('./steps.mp3').then(r => {
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.arrayBuffer();
+});
+stepFile.catch(() => stepsFailed());
+function stepsFailed() {
+  assetStatus.steps = 'FAILED – check steps.mp3 is next to this HTML file';
+  updateHud();
+}
+
+// Skip silence at the start and end, so the sound begins as soon as you move
+function trimSilence(buf) {
+  const channels = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+  let peak = 0;
+  for (const d of channels) for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+  const loud = i => channels.some(d => Math.abs(d[i]) > peak * 0.02);
+  let first = 0, last = buf.length - 1;
+  while (first < last && !loud(first)) first++;
+  while (last > first && !loud(last)) last--;
+  stepStart = Math.max(0, first / buf.sampleRate - 0.005);
+  stepEnd = Math.min(buf.duration, last / buf.sampleRate + 0.05);
 }
 
 // Browsers only allow audio to start after a click or key press
@@ -1078,40 +1083,52 @@ function initStepAudio() {
     stepGain = audioCtx.createGain();
     stepGain.gain.value = stepVolume;
     stepGain.connect(audioCtx.destination);
-    // Short, quiet room echo
-    const echo = audioCtx.createConvolver(), wet = audioCtx.createGain();
-    const ir = audioCtx.createBuffer(2, Math.floor(audioCtx.sampleRate * 0.5), audioCtx.sampleRate);
-    for (let c = 0; c < 2; c++) {
-      const d = ir.getChannelData(c);
-      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 4);
-    }
-    echo.buffer = ir;
-    wet.gain.value = 0.12;
-    stepGain.connect(echo);
-    echo.connect(wet);
-    wet.connect(audioCtx.destination);
-    stepSounds = Array.from({ length: 8 }, () => makeStepSound(audioCtx));
+    stepFile.then(data => audioCtx.decodeAudioData(data)).then(buf => {
+      trimSilence(buf);
+      stepBuffer = buf;
+      assetStatus.steps = 'OK';
+      updateHud();
+    }).catch(stepsFailed);
+    assetStatus.steps = 'loading…';
   }
   if (audioCtx.state === 'suspended') audioCtx.resume();
 }
 addEventListener('pointerdown', initStepAudio);
 addEventListener('keydown', initStepAudio);
+stepFile.then(() => { if (!stepBuffer) { assetStatus.steps = 'found'; updateHud(); } }).catch(() => {});
 
-function playStep(leftFoot) {
-  if (!audioCtx || audioCtx.state !== 'running' || stepVolume <= 0) return;
-  const src = audioCtx.createBufferSource(), level = audioCtx.createGain();
-  src.buffer = stepSounds[Math.floor(Math.random() * stepSounds.length)];
-  src.playbackRate.value = 0.92 + Math.random() * 0.16;
-  level.gain.value = 0.85 + Math.random() * 0.15;
-  src.connect(level);
-  if (audioCtx.createStereoPanner) {
-    const pan = audioCtx.createStereoPanner();
-    pan.pan.value = leftFoot ? -0.15 : 0.15;
-    level.connect(pan);
-    pan.connect(stepGain);
-  } else level.connect(stepGain);
-  src.start();
+function stepsReady() { return stepBuffer && audioCtx.state === 'running'; }
+const isSingleStep = () => stepEnd - stepStart < SINGLE_STEP_MAX;
+
+function playStep() {
+  if (!stepsReady() || !isSingleStep()) return;
+  const src = audioCtx.createBufferSource();
+  src.buffer = stepBuffer;
+  src.connect(stepGain);
+  src.start(0, stepStart);
 }
+
+function setStepLoop(walking) {
+  if (walking && !stepLoop && stepsReady() && !isSingleStep()) {
+    const src = audioCtx.createBufferSource(), fade = audioCtx.createGain();
+    src.buffer = stepBuffer;
+    src.loop = true;
+    src.loopStart = stepStart;
+    src.loopEnd = stepEnd;
+    src.connect(fade);
+    fade.connect(stepGain);
+    src.start(0, stepStart);
+    stepLoop = { src, fade };
+  } else if (!walking && stepLoop) {
+    const now = audioCtx.currentTime;
+    stepLoop.fade.gain.setTargetAtTime(0, now, 0.03);   // quick fade, no click
+    stepLoop.src.stop(now + 0.15);
+    stepLoop = null;
+  }
+}
+// Never leave the loop running if frames stop being drawn
+document.addEventListener('visibilitychange', () => { if (document.hidden) setStepLoop(false); });
+renderer.xr.addEventListener('sessionend', () => setStepLoop(false));
 
 // Returns the offset to add to the view for this frame
 function updateWalk(dt, active) {
@@ -1122,9 +1139,10 @@ function updateWalk(dt, active) {
     const stride = THREE.MathUtils.clamp(0.35 + 0.25 * speed, 0.4, 0.8);
     const before = stepPhase;
     stepPhase += Math.min(speed / stride, 2.5) * dt;
-    if (Math.floor(stepPhase) > Math.floor(before)) playStep(Math.floor(stepPhase) % 2 === 0);
+    if (Math.floor(stepPhase) > Math.floor(before)) playStep();
     stepPhase %= 2;
   }
+  setStepLoop(walking);
   walkBlend += ((walking ? 1 : 0) - walkBlend) * Math.min(1, dt / 0.12);
   if (!walking && walkBlend < 0.01) { walkBlend = 0; stepPhase = 0.5; }
   const amount = walkBlend * shakeAmount;
@@ -1132,6 +1150,125 @@ function updateWalk(dt, active) {
   const up = (Math.abs(Math.sin(Math.PI * stepPhase)) - 2 / Math.PI) * 2 * BOB_HEIGHT * amount;
   const side = Math.sin(Math.PI * stepPhase) * BOB_SWAY * amount;
   return { x: walkRightX * side, y: up, z: walkRightZ * side };
+}
+
+// ---------------- VR hands (hands.glb) ----------------
+// One model holds both hands. Each wrist bone follows its controller, and the
+// finger bones bend according to what your fingers are doing on the controller.
+// If the hands sit slightly off in the headset, adjust these two (metres / radians).
+const HAND_OFFSET = new THREE.Vector3(0, 0, 0);        // x right, y up, z toward you
+const HAND_TILT = new THREE.Euler(0, 0, 0);            // x tips the fingers forward / back
+// Bend of each joint (radians) when fully closed, from knuckle to fingertip
+const FINGER_BEND = [1.15, 1.45, 1.0];
+const THUMB_BEND = [0.2, 0.4, 0.65];
+
+const hands = [];   // filled once the model has loaded
+const grips = [0, 1].map(i => {
+  const grip = renderer.xr.getControllerGrip(i);
+  grip.addEventListener('connected', e => grip.userData.source = e.data);
+  grip.addEventListener('disconnected', () => grip.userData.source = null);
+  playerRig.add(grip);
+  return grip;
+});
+
+function setupHands(gltf) {
+  const model = gltf.scene;
+  model.updateMatrixWorld(true);
+  model.traverse(o => {
+    if (!o.isMesh) return;
+    o.frustumCulled = false;   // the bones move far from where the mesh was exported
+    o.castShadow = o.receiveShadow = false;
+  });
+  // Bone names end in an export number, e.g. J_Left_HandIndex1_08
+  const bones = {};
+  model.traverse(o => { if (o.isBone) bones[o.name.replace(/_\d+$/, '')] = o; });
+  const at = o => o.getWorldPosition(new THREE.Vector3());
+
+  for (const [handedness, side, sign] of [['left', 'Left', 1], ['right', 'Right', -1]]) {
+    const root = bones['J_' + side];
+    const wrist = bones['J_' + side + '_Hand'];
+    if (!root || !wrist) throw new Error('unexpected bone names in hands.glb');
+
+    // In the model the fingers point down, thumbs forward and palms face each other.
+    // A half turn about the vertical axis matches the controller's grip space.
+    const palm = at(wrist).add(new THREE.Vector3(-0.03 * sign, -0.05, 0.01));
+    const offset = new THREE.Matrix4().compose(HAND_OFFSET,
+        new THREE.Quaternion().setFromEuler(HAND_TILT), new THREE.Vector3(1, 1, 1))
+      .multiply(new THREE.Matrix4().makeRotationY(Math.PI))
+      .multiply(new THREE.Matrix4().makeTranslation(-palm.x, -palm.y, -palm.z))
+      .multiply(root.matrixWorld);
+
+    // Work out, for every finger joint, which axis bends it toward the palm
+    const fingers = {};
+    for (const name of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) {
+      const chain = [1, 2, 3].map(n => bones['J_' + side + '_Hand' + name + n]);
+      fingers[name] = chain.map((bone, n) => {
+        const from = at(bone);
+        const along = n < 2 ? at(chain[n + 1]).sub(from) : from.clone().sub(at(chain[n - 1]));
+        const toward = name === 'Thumb'
+          ? at(bones['J_' + side + '_HandMiddle1']).add(new THREE.Vector3(-0.025 * sign, 0, 0)).sub(from)
+          : new THREE.Vector3(-sign, 0, 0);
+        const axis = along.cross(toward).normalize()
+          .applyQuaternion(bone.getWorldQuaternion(new THREE.Quaternion()).invert());
+        return { bone, axis, rest: bone.quaternion.clone() };
+      });
+    }
+    hands.push({ handedness, root, offset, fingers,
+      curl: { Thumb: 0, Index: 0, Middle: 0, Ring: 0, Pinky: 0 } });
+  }
+  scene.add(model);
+  assetStatus.hands = 'OK';
+  updateHud();
+}
+
+gltfLoader.load('./hands.glb', gltf => {
+  try { setupHands(gltf); }
+  catch (err) { assetStatus.hands = 'FAILED – ' + err.message; updateHud(); }
+}, undefined, () => {
+  assetStatus.hands = 'FAILED – check hands.glb is next to this HTML file';
+  updateHud();
+});
+
+const handMatrix = new THREE.Matrix4(), handParent = new THREE.Matrix4(), bendRotation = new THREE.Quaternion();
+
+// How far each finger should be closed (0 = open, 1 = fist), from the controller
+function fingerTargets(gamepad) {
+  const b = gamepad?.buttons || [];
+  const trigger = b[0]?.value || 0, squeeze = b[1]?.value || 0;
+  const indexResting = b[0]?.touched ? 0.3 : 0.05;     // off the trigger = pointing
+  // thumbstick, A/X, B/Y and thumb rest all sense the thumb
+  const thumbDown = b.slice(2).some(button => button && (button.touched || button.pressed));
+  return {
+    Thumb: thumbDown ? 0.85 : 0.1,
+    Index: indexResting + (1 - indexResting) * trigger,
+    Middle: 0.3 + 0.7 * squeeze,
+    Ring: 0.32 + 0.68 * squeeze,
+    Pinky: 0.34 + 0.66 * squeeze
+  };
+}
+
+function updateHands(dt) {
+  if (!hands.length) return;
+  playerRig.updateMatrixWorld(true);
+  const ease = 1 - Math.exp(-dt / 0.05);   // smooth finger movement
+  for (const hand of hands) {
+    const grip = renderer.xr.isPresenting &&
+      grips.find(g => g.userData.source?.handedness === hand.handedness && g.visible);
+    if (!grip) { hand.root.scale.setScalar(0); continue; }   // hide this hand
+
+    handMatrix.multiplyMatrices(grip.matrixWorld, hand.offset);
+    handParent.copy(hand.root.parent.matrixWorld).invert();
+    handMatrix.premultiply(handParent)
+      .decompose(hand.root.position, hand.root.quaternion, hand.root.scale);
+
+    const target = fingerTargets(grip.userData.source.gamepad);
+    for (const [name, joints] of Object.entries(hand.fingers)) {
+      hand.curl[name] += (target[name] - hand.curl[name]) * ease;
+      const bend = name === 'Thumb' ? THUMB_BEND : FINGER_BEND;
+      joints.forEach((j, n) => j.bone.quaternion.copy(j.rest)
+        .multiply(bendRotation.setFromAxisAngle(j.axis, bend[n] * hand.curl[name])));
+    }
+  }
 }
 
 // ---------------- Render loop ----------------
@@ -1197,6 +1334,7 @@ function render(time,frame) {
   // Shake only the drawn frame, so position, collision and spawn values are unaffected
   const { x: rigX, y: rigY, z: rigZ } = playerRig.position;
   playerRig.position.set(rigX + bob.x, rigY + bob.y, rigZ + bob.z);
+  updateHands(Math.max(0, dtMs) / 1000);
   renderer.render(scene, camera);
   playerRig.position.set(rigX, rigY, rigZ);
 }
@@ -1351,5 +1489,6 @@ setStatus('Checking for VR…');
     setStatus(ok ? 'VR available ✓' : 'No VR detected. The button opens an on-screen test mode.');
   });
 </script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"88c76f34a797456e98d0fba7fc079da4","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
