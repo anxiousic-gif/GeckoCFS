@@ -78,10 +78,6 @@
   <div id="controls-body">
     <label><span>Exposure (both trials) <span id="exposure-val" class="value">1.00</span></span>
       <input type="range" id="exposure" min="0.3" max="2" step="0.05" value="1"></label>
-    <label><span>Walking shake (both trials) <span id="shake-val" class="value">100%</span></span>
-      <input type="range" id="shake" min="0" max="2" step="0.1" value="1"></label>
-    <label><span>Footstep volume <span id="step-val" class="value">60%</span></span>
-      <input type="range" id="step-vol" min="0" max="1" step="0.05" value="0.6"></label>
     <div class="tabs">
       <button class="tab-btn active" data-tab="0">Trial 1</button>
       <button class="tab-btn" data-tab="1">Trial 2</button>
@@ -191,7 +187,7 @@ function makeTrialConfig(mapFile, targetFile) {
     mapFile, targetFile,
     spawn: { x: 0, y: 1.6, z: -1.37, rotY: 0, forward: 0 },
     scale: 1.75, opacity: 0.9, blur: 1, cutoff: 255,
-    flashHz: 10, ramp: 0, speed: 0.7, durationMin: 20,
+    flashHz: 10, ramp: 0.75, speed: 0.7, durationMin: 20,
     maskOnLeft: true, maskOnRight: false, geckoOnLeft: false, geckoOnRight: true
   };
 }
@@ -234,10 +230,7 @@ scene.add(sun, sun.target);
 const playerRig = new THREE.Group();
 scene.add(playerRig);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 500);
-// Shake goes on its own group: VR head tracking overwrites the camera's own position
-const bobRig = new THREE.Group();
-playerRig.add(bobRig);
-bobRig.add(camera);
+playerRig.add(camera);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(devicePixelRatio);
@@ -499,6 +492,7 @@ function loadMap(url) {
         m.needsUpdate = true;
       });
     });
+    entry.walls = hallBoundary(entry.root);
     batchHall(entry.root);
     bindWallGecko(entry, gltf.animations);
     scene.add(entry.root);
@@ -506,6 +500,7 @@ function loadMap(url) {
     const size = box.getSize(new THREE.Vector3());
     entry.state = 'ok';
     entry.box = box;
+    if (maps.get(cfg.mapFile) === entry) applySpawn(cfg.spawn);
     entry.note = 'OK, size ' + size.x.toFixed(1) + ' × ' + size.y.toFixed(1) + ' × ' + size.z.toFixed(1) +
       ' m, X ' + box.min.x.toFixed(1) + ' to ' + box.max.x.toFixed(1) +
       ', Z ' + box.min.z.toFixed(1) + ' to ' + box.max.z.toFixed(1);
@@ -551,19 +546,166 @@ function showMap(visible) {
 }
 
 // ---------------- Spawn and coordinates ----------------
-function applySpawn(spawn) {
-  playerRig.position.set(spawn.x, 0, spawn.z);
-  playerRig.rotation.set(0, spawn.rotY, 0);
-  if (!renderer.xr.isPresenting) {
-    camera.position.set(0, spawn.y, 0);
-    camera.rotation.set(0, 0, 0);
+// Ground-plane collision for the two supplied hall maps, in metres.
+// The continuous inside edge includes glass and closed doors. Recesses in
+// the edge are the two doorways, the side corridor and the far lobby.
+const HALL_EDGE = [
+  [-1.32,-.177], [1.32,-.177], [1.32,-24.177],
+  [3.323,-24.177], [3.323,-27.023], [-3.323,-27.023], [-3.323,-24.177],
+  [-1.32,-24.177],
+  [-1.32,-21.679], [-1.51,-21.679], [-1.51,-23.525], [-5.875,-23.525],
+  [-5.875,-18.775], [-1.51,-18.775], [-1.51,-20.621], [-1.32,-20.621],
+  [-1.32,-18.123], [-11.823,-18.123], [-11.823,-15.877], [-1.32,-15.877],
+  [-1.32,-8.529], [-1.51,-8.529], [-1.51,-10.22], [-5.875,-10.22],
+  [-5.875,-5.625], [-1.51,-5.625], [-1.51,-7.471], [-1.32,-7.471]
+];
+const BODY_RADIUS = .21;
+const CONTACT_EPS = 1e-7;
+
+function hallBoundary(root) {
+  const leaves = ['Door_A_Leaf', 'Door_B_Leaf'].map(name => root.getObjectByName(name));
+  if (leaves.some(o => !o?.isMesh)) return null; // no assumed floor plan for unrelated scenes
+  const walls = [];
+  function segment(x, z, endX, endZ, extra = 0) {
+    const length = Math.hypot(endX - x, endZ - z);
+    if (length < CONTACT_EPS) return;
+    const tx = (endX - x) / length, tz = (endZ - z) / length;
+    const r = BODY_RADIUS + extra;
+    walls.push({x,z,endX,endZ,tx,tz,length,r,
+      minX:Math.min(x,endX)-r, maxX:Math.max(x,endX)+r,
+      minZ:Math.min(z,endZ)-r, maxZ:Math.max(z,endZ)+r});
   }
-  if (spawn.forward) {
-    playerRig.position.x -= Math.sin(spawn.rotY) * spawn.forward;
-    playerRig.position.z -= Math.cos(spawn.rotY) * spawn.forward;
+  HALL_EDGE.forEach(([x,z],i) => segment(x,z,...HALL_EDGE[(i+1)%HALL_EDGE.length]));
+  // Read the actual hinged leaf axis, not its world-aligned bounding box.
+  // The supplied doors are fixed during a trial. Thin frames are part of the edge.
+  for (const leaf of leaves) {
+    leaf.updateWorldMatrix(true,false);
+    leaf.geometry.computeBoundingBox();
+    const b = leaf.geometry.boundingBox;
+    const p = b.getCenter(new THREE.Vector3()), q = p.clone();
+    p.z = b.min.z; q.z = b.max.z;
+    p.applyMatrix4(leaf.matrixWorld); q.applyMatrix4(leaf.matrixWorld);
+    segment(p.x,p.z,q.x,q.z,(b.max.x-b.min.x)/2 + .061); // thickness and handle
+  }
+  return walls;
+}
+
+function allowedPoint(walls, x, z) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  if (!walls) return true;
+  let inside = false;
+  for (let i=0; i<walls.length; ++i) {
+    const w = walls[i];
+    if (i < HALL_EDGE.length && (w.z > z) !== (w.endZ > z) &&
+        x < w.x + (z-w.z)*(w.endX-w.x)/(w.endZ-w.z)) inside = !inside;
+    const px = x-w.x, pz = z-w.z;
+    const t = Math.max(0,Math.min(w.length,px*w.tx + pz*w.tz));
+    if ((px-t*w.tx)**2 + (pz-t*w.tz)**2 < (w.r-CONTACT_EPS)**2) return false;
+  }
+  return inside;
+}
+
+// Sweep the entire move against each wall and its round end caps. At first
+// contact keep only the tangential motion. This also handles long XR steps,
+// diagonal input and a second wall immediately after a turn.
+function slide(walls, pos, dx, dz) {
+  if (!Number.isFinite(dx) || !Number.isFinite(dz)) return;
+  if (!walls) { pos.x += dx; pos.z += dz; return; }
+  let x = pos.x, z = pos.z;
+  for (let pass=0; pass<5; ++pass) {
+    const travel2=dx*dx+dz*dz;
+    if (travel2 < 1e-16) break;
+    const x1=x+dx, z1=z+dz;
+    let hit=1, nx=0, nz=0;
+    for (const w of walls) {
+      if (Math.max(x,x1) < w.minX || Math.min(x,x1) > w.maxX ||
+          Math.max(z,z1) < w.minZ || Math.min(z,z1) > w.maxZ) continue;
+      const sx=x-w.x, sz=z-w.z;
+      const dist=sz*w.tx-sx*w.tz;
+      const side=dist<0 ? -1 : 1;
+      const closing=side*(dx*w.tz-dz*w.tx);
+      if (closing > 1e-10 && Math.abs(dist) >= w.r-CONTACT_EPS) {
+        const t=Math.max(0,(Math.abs(dist)-w.r)/closing);
+        const along=(sx+dx*t)*w.tx+(sz+dz*t)*w.tz;
+        if (t<hit && along>=0 && along<=w.length) {
+          hit=t; nx=-w.tz*side; nz=w.tx*side;
+        }
+      }
+      for (let end=0; end<2; ++end) {
+        const ax=end ? x-w.endX : sx, az=end ? z-w.endZ : sz;
+        const toward=-(dx*ax+dz*az);
+        if (toward<=1e-11) continue;
+        const c=ax*ax+az*az-w.r*w.r;
+        const disc=toward*toward-travel2*c;
+        if (disc<=0) continue;
+        const t=Math.max(0,c/(toward+Math.sqrt(disc)));
+        if (t>=hit) continue;
+        const ux=ax+t*dx, uz=az+t*dz, d=Math.hypot(ux,uz);
+        if (d<=CONTACT_EPS) continue;
+        hit=t; nx=ux/d; nz=uz/d;
+      }
+    }
+    x+=dx*hit; z+=dz*hit;
+    if (hit===1) break;
+    const normalMotion=dx*nx+dz*nz;
+    dx=(dx-normalMotion*nx)*(1-hit);
+    dz=(dz-normalMotion*nz)*(1-hit);
+  }
+  if (allowedPoint(walls,x,z)) { pos.x=x; pos.z=z; }
+}
+
+function placeOnFloor(walls, pos, spawn) {
+  if (allowedPoint(walls,spawn.x,spawn.z)) {
+    pos.x=spawn.x; pos.z=spawn.z;
+  } else {
+    // A mistyped start outside the building must not strand the participant.
+    pos.x=0; pos.z=-1.37;
+  }
+  if (spawn.forward) slide(walls,pos,-Math.sin(spawn.rotY)*spawn.forward,-Math.cos(spawn.rotY)*spawn.forward);
+}
+
+
+// Track the viewer's last accepted world position separately from the XR rig.
+// Re-centering or switching trials must not count as a physical step.
+const safeHead = {x:0,z:-1.37};
+const headEuler = new THREE.Euler(0,0,0,'YXZ');
+const headRotation = new THREE.Quaternion();
+let reference = null, hasPose = false, lastOX = 0, lastOZ = 0;
+function forgetPose() { hasPose = false; }
+function setReference(next) {
+  reference?.removeEventListener('reset',forgetPose);
+  reference = next;
+  reference?.addEventListener('reset',forgetPose);
+  forgetPose();
+}
+renderer.xr.addEventListener('sessionstart', () => setReference(renderer.xr.getReferenceSpace()));
+renderer.xr.addEventListener('sessionend', () => {
+  setReference(null);
+  playerRig.position.x = safeHead.x;
+  playerRig.position.z = safeHead.z;
+});
+
+function applySpawn(spawn) {
+  const entry = maps.get(cfg.mapFile);
+  placeOnFloor(entry?.walls,safeHead,spawn);
+  forgetPose();
+  playerRig.position.set(safeHead.x,0,safeHead.z);
+  playerRig.rotation.set(0,spawn.rotY,0);
+  if (!renderer.xr.isPresenting) {
+    camera.position.set(0,spawn.y,0);
+    camera.rotation.set(0,0,0);
   }
   updateCoords();
 }
+
+function nudgeOnFloor(dx,dz) {
+  const entry=maps.get(cfg.mapFile);
+  if (entry?.state !== 'ok') return;
+  slide(entry.walls,safeHead,dx,dz);
+  playerRig.position.x=safeHead.x;
+  playerRig.position.z=safeHead.z;
+}
+
 
 const worldPos = new THREE.Vector3();
 function updateCoords() {
@@ -579,8 +721,8 @@ function updateCoords() {
 // Keep wherever the researcher nudged to as this trial's spawn point
 function captureSpawn() {
   const s = cfg.spawn, p = 't' + (trialIndex + 1) + '-spawn-';
-  s.x = playerRig.position.x;
-  s.z = playerRig.position.z;
+  s.x = safeHead.x;
+  s.z = safeHead.z;
   s.y = playerRig.position.y + camera.position.y;
   s.rotY = playerRig.rotation.y;
   s.forward = 0;
@@ -775,7 +917,6 @@ function prepareParticipantView() {
 }
 
 function playAudio() {
-  startStepAudio();
   if (trialState === 'done') return;
   bgm.volume = 0.6;
   bgm.play().catch(err => { assetStatus.audio = 'blocked: ' + err.message; updateHud(); });
@@ -826,91 +967,6 @@ function leaveParticipantView() {
 }
 renderer.xr.addEventListener('sessionend', leaveParticipantView);
 
-// ---------------- Walking shake and footsteps ----------------
-const STEP_LENGTH = 0.55;                     // metres per step at a slow walk
-const BOB_UP = 0.028, BOB_SIDE = 0.012;       // peak-to-peak vertical, side sway each way (m)
-let moving = false, walkPhase = 0.5, walkWeight = 0, walkClock = 0;
-let stepScale = 1, stepRate = 1, leftFoot = true;
-let shakeAmount = 1, stepVolume = 0.6;
-let audioCtx = null, noiseBuffer = null;
-
-function startStepAudio() {
-  if (!audioCtx) {
-    audioCtx = new AudioContext();
-    noiseBuffer = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * 0.3), audioCtx.sampleRate);
-    const d = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  }
-  audioCtx.resume();
-}
-
-// One filtered burst of noise with a fast attack and a decaying tail
-function burst(type, freq, level, delay, length, pan) {
-  const t = audioCtx.currentTime + delay;
-  const src = audioCtx.createBufferSource();
-  src.buffer = noiseBuffer;
-  const filter = audioCtx.createBiquadFilter();
-  filter.type = type;
-  filter.frequency.value = freq * (0.85 + Math.random() * 0.3);
-  const gain = audioCtx.createGain();
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(level, t + 0.008);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
-  const panner = audioCtx.createStereoPanner();
-  panner.pan.value = pan;
-  src.connect(filter).connect(gain).connect(panner).connect(audioCtx.destination);
-  src.start(t, Math.random() * 0.05);
-  src.stop(t + length);
-}
-
-function playStep() {
-  if (!audioCtx || stepVolume <= 0) return;
-  const level = stepVolume * (0.8 + Math.random() * 0.3);
-  const pan = leftFoot ? -0.2 : 0.2;
-  burst('lowpass', 220, level * 1.6, 0, 0.16, pan);      // heel thud
-  burst('bandpass', 1400, level * 0.25, 0.07, 0.11, pan); // soft sole scuff
-}
-
-// Smooth, non-repeating wobble between about -1 and 1
-function wobble(t, seed) {
-  return 0.6 * Math.sin(t * 7.3 + seed) + 0.4 * Math.sin(t * 13.1 + seed * 2.7);
-}
-
-function updateWalkEffects(dt, walking) {
-  walkWeight += ((walking ? 1 : 0) - walkWeight) * Math.min(1, dt * 6);   // ease in and out
-  if (walking) {
-    walkClock += dt;
-    const before = Math.floor(walkPhase);
-    walkPhase += dt * cfg.speed / STEP_LENGTH * stepRate;
-    if (Math.floor(walkPhase) > before) {
-      leftFoot = !leftFoot;
-      playStep();
-      stepScale = 0.85 + Math.random() * 0.3;   // no two steps are identical
-      stepRate = 0.95 + Math.random() * 0.1;
-    }
-  } else if (walkWeight < 0.01) {
-    walkPhase = 0.5;
-    walkWeight = 0;
-  }
-  const a = shakeAmount * walkWeight;
-  const inStep = walkPhase - Math.floor(walkPhase);   // 0 = foot lands
-  const up = a * stepScale * (BOB_UP * (Math.sin(Math.PI * inStep) - 0.64)
-    + 0.002 * wobble(walkClock, 1));
-  // one full left-right sway every two steps
-  const side = a * (BOB_SIDE * Math.sin(Math.PI * walkPhase) + 0.0015 * wobble(walkClock, 4));
-  const yaw = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y;
-  bobRig.position.set(Math.cos(yaw) * side, up, -Math.sin(yaw) * side);
-}
-
-$('shake').addEventListener('input', e => {
-  shakeAmount = parseFloat(e.target.value);
-  $('shake-val').textContent = Math.round(shakeAmount * 100) + '%';
-});
-$('step-vol').addEventListener('input', e => {
-  stepVolume = parseFloat(e.target.value);
-  $('step-val').textContent = Math.round(stepVolume * 100) + '%';
-});
-
 // ---------------- Movement ----------------
 function stick(gamepad) {
   const a = gamepad.axes;
@@ -919,45 +975,60 @@ function stick(gamepad) {
   return { x: Math.abs(x) < MOVE_DEADZONE ? 0 : x, y: Math.abs(y) < MOVE_DEADZONE ? 0 : y };
 }
 
-function processMovement(dt) {
-  let x = 0, y = 0, turn = 0;
-  if (renderer.xr.isPresenting) {
-    // No stick turning in VR: the participant turns with their head.
-    // Either stick walks (left takes priority).
-    let right = { x: 0, y: 0 };
+function processMovement(dt,frame) {
+  const entry=maps.get(cfg.mapFile);
+  if (!entry || entry.state==='loading') return;
+  const vr=renderer.xr.isPresenting;
+  let x=0, y=0, turn=0, ox=0, oz=0, headYaw=0, dx=0, dz=0;
+  if (vr) {
+    const space=renderer.xr.getReferenceSpace();
+    if (space !== reference) setReference(space);
+    const pose=space && frame?.getViewerPose(space);
+    if (!pose) { forgetPose(); return; }
+    const p=pose.transform.position;
+    const c=Math.cos(playerRig.rotation.y), s=Math.sin(playerRig.rotation.y);
+    ox=c*p.x+s*p.z;
+    oz=c*p.z-s*p.x;
+    if (!Number.isFinite(ox) || !Number.isFinite(oz)) { forgetPose(); return; }
+    if (hasPose) { dx=ox-lastOX; dz=oz-lastOZ; }
+    lastOX=ox; lastOZ=oz; hasPose=true;
+    headRotation.copy(pose.transform.orientation);
+    headYaw=headEuler.setFromQuaternion(headRotation,'YXZ').y;
+    // A physical step still needs collision response when both sticks are idle.
+    let right=null;
     for (const src of renderer.xr.getSession().inputSources) {
       if (!src.gamepad) continue;
-      if (src.handedness === 'left') ({ x, y } = stick(src.gamepad));
-      else if (src.handedness === 'right') right = stick(src.gamepad);
+      if (src.handedness==='left') ({x,y}=stick(src.gamepad));
+      else if (src.handedness==='right') right=src.gamepad;
     }
-    if (!x && !y) ({ x, y } = right);
+    if (!x && !y && right) ({x,y}=stick(right));
   } else {
-    if (keys.w) y = -1;
-    if (keys.s) y = 1;
-    if (keys.a) x = -1;
-    if (keys.d) x = 1;
-    if (keys.arrowleft) turn = -1;
-    if (keys.arrowright) turn = 1;
+    if (keys.w) y=-1;
+    if (keys.s) y=1;
+    if (keys.a) x=-1;
+    if (keys.d) x=1;
+    if (keys.arrowleft) turn=-1;
+    if (keys.arrowright) turn=1;
+    if (!x && !y && !turn) return;
+    playerRig.rotation.y-=turn*TURN_SPEED*dt;
+    headYaw=headEuler.setFromQuaternion(camera.quaternion,'YXZ').y;
   }
-  if (!x && !y && !turn) return;
-
-  playerRig.rotation.y -= turn * TURN_SPEED * dt;
   if (x || y) {
-    // Walk relative to where the head is facing
-    const headYaw = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y;
-    const yaw = playerRig.rotation.y + headYaw;
-    const move = new THREE.Vector3(
-      Math.sin(yaw) * y + Math.cos(yaw) * x, 0,
-      Math.cos(yaw) * y - Math.sin(yaw) * x);
-    move.normalize().multiplyScalar(cfg.speed * dt);
-    playerRig.position.add(move);
-    moving = true;
+    const yaw=playerRig.rotation.y+headYaw;
+    const distance=cfg.speed*dt/Math.hypot(x,y);
+    dx+=(Math.sin(yaw)*y+Math.cos(yaw)*x)*distance;
+    dz+=(Math.cos(yaw)*y-Math.sin(yaw)*x)*distance;
   }
-  updateCoords();
+  if (dx || dz) slide(entry.walls,safeHead,dx,dz);
+  // Retain the headset's true pose, eye separation and floor-relative height.
+  playerRig.position.x=safeHead.x-ox;
+  playerRig.position.z=safeHead.z-oz;
+  if (!vr) updateCoords();
 }
 
+
 // ---------------- Render loop ----------------
-function render(time) {
+function render(time,frame) {
   const dtMs = lastTime ? Math.min(time - lastTime, 100) : 0;
   lastTime = time;
   const inVR = renderer.xr.isPresenting;
@@ -966,9 +1037,7 @@ function render(time) {
   // In participant view, stimuli only run during a trial
   const stimuli = participantView ? running : showWorld;
 
-  moving = false;
-  processMovement(dtMs / 1000);
-  updateWalkEffects(dtMs / 1000, moving && showWorld);
+  processMovement(Math.max(0,dtMs) / 1000,frame);
   showMap(showWorld);
   if (showWorld) maps.get(cfg.mapFile)?.advanceGecko?.(dtMs / 1000);
 
@@ -1060,7 +1129,7 @@ function bindSpawn(prefix, trial) {
       trials[i][key] = el.checked;
       el.addEventListener('change', () => trials[i][key] = el.checked);
     });
-  $(p + '-map').addEventListener('change', e => { trials[i].mapFile = e.target.value.trim(); loadMap(trials[i].mapFile); });
+  $(p + '-map').addEventListener('change', e => { trials[i].mapFile = e.target.value.trim(); loadMap(trials[i].mapFile); if (trialIndex===i) applySpawn(cfg.spawn); });
 });
 bindRange('t1-opacity', 'opacity', 0, v => v.toFixed(2));
 bindRange('t1-blur', 'blur', 0, v => v + ' px', buildGeckoTexture);
@@ -1095,8 +1164,8 @@ addEventListener('keydown', e => {
   if ('ijkluo'.includes(k) && k.length === 1) {
     const yaw = playerRig.rotation.y, s = 0.25;
     const f = (k === 'i') - (k === 'k'), r = (k === 'l') - (k === 'j');
-    playerRig.position.x += (-Math.sin(yaw) * f + Math.cos(yaw) * r) * s;
-    playerRig.position.z += (-Math.cos(yaw) * f - Math.sin(yaw) * r) * s;
+    nudgeOnFloor((-Math.sin(yaw)*f + Math.cos(yaw)*r)*s,
+                 (-Math.cos(yaw)*f - Math.sin(yaw)*r)*s);
     playerRig.position.y += ((k === 'u') - (k === 'o')) * s;
     updateCoords();
   }
