@@ -78,10 +78,10 @@
   <div id="controls-body">
     <label><span>Exposure (both trials) <span id="exposure-val" class="value">1.00</span></span>
       <input type="range" id="exposure" min="0.3" max="2" step="0.05" value="1"></label>
-    <label><span>Walking shake (both trials) <span id="shake-val" class="value">1.00×</span></span>
-      <input type="range" id="shake" min="0" max="2" step="0.05" value="1"></label>
-    <label><span>Footstep volume (both trials) <span id="steps-val" class="value">0.60</span></span>
-      <input type="range" id="steps" min="0" max="1" step="0.05" value="0.6"></label>
+    <label><span>Walking shake (both trials) <span id="shake-val" class="value">0.15×</span></span>
+      <input type="range" id="shake" min="0" max="2" step="0.05" value="0.15"></label>
+    <label><span>Footstep volume (both trials) <span id="steps-val" class="value">0.35</span></span>
+      <input type="range" id="steps" min="0" max="1" step="0.05" value="0.35"></label>
     <label><span>Background audio volume (both trials) <span id="bgm-volume-val" class="value">0.60</span></span>
       <input type="range" id="bgm-volume" min="0" max="1" step="0.05" value="0.6"></label>
     <div class="tabs">
@@ -1041,7 +1041,7 @@ function processMovement(dt,frame) {
 // ---------------- Walking: camera shake and footsteps ----------------
 // Only stick / keyboard walking triggers these. Real physical steps already move the head.
 const BOB_HEIGHT = 0.022, BOB_SWAY = 0.015;   // metres either side of centre at 1.00× shake
-let shakeAmount = 1, stepVolume = 0.6;
+let shakeAmount = 0.15, stepVolume = 0.35;
 let walked = 0, walkRightX = 1, walkRightZ = 0;   // set by processMovement
 let stepPhase = 0.5, walkBlend = 0;               // phase: one unit per step
 // Footsteps come from steps.mp3 (keep it next to this HTML file).
