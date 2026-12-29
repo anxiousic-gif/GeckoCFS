@@ -78,6 +78,12 @@
   <div id="controls-body">
     <label><span>Exposure (both trials) <span id="exposure-val" class="value">1.00</span></span>
       <input type="range" id="exposure" min="0.3" max="2" step="0.05" value="1"></label>
+    <label><span>Walking shake (both trials) <span id="shake-val" class="value">1.00×</span></span>
+      <input type="range" id="shake" min="0" max="2" step="0.05" value="1"></label>
+    <label><span>Footstep volume (both trials) <span id="steps-val" class="value">0.60</span></span>
+      <input type="range" id="steps" min="0" max="1" step="0.05" value="0.6"></label>
+    <label><span>Background audio volume (both trials) <span id="bgm-volume-val" class="value">0.60</span></span>
+      <input type="range" id="bgm-volume" min="0" max="1" step="0.05" value="0.6"></label>
     <div class="tabs">
       <button class="tab-btn active" data-tab="0">Trial 1</button>
       <button class="tab-btn" data-tab="1">Trial 2</button>
@@ -106,8 +112,6 @@
         <input type="range" id="t1-cutoff" min="100" max="255" step="5" value="255"></label>
       <label><span>Flash rate <span id="t1-flash-val" class="value"></span></span>
         <input type="range" id="t1-flash" min="1" max="20" step="1" value="10"></label>
-      <label><span>Gecko ramp <span id="t1-ramp-val" class="value"></span></span>
-        <input type="range" id="t1-ramp" min="0" max="1" step="0.05" value="0.75"></label>
       <label><span>Walk speed <span id="t1-speed-val" class="value"></span></span>
         <input type="range" id="t1-speed" min="0.2" max="5" step="0.1" value="0.7"></label>
       <label><span>Trial duration <span id="t1-duration-val" class="value"></span></span>
@@ -187,7 +191,7 @@ function makeTrialConfig(mapFile, targetFile) {
     mapFile, targetFile,
     spawn: { x: 0, y: 1.6, z: -1.37, rotY: 0, forward: 0 },
     scale: 1.75, opacity: 0.9, blur: 1, cutoff: 255,
-    flashHz: 10, ramp: 0.75, speed: 0.7, durationMin: 20,
+    flashHz: 10, speed: 0.7, durationMin: 20,
     maskOnLeft: true, maskOnRight: false, geckoOnLeft: false, geckoOnRight: true
   };
 }
@@ -918,7 +922,7 @@ function prepareParticipantView() {
 
 function playAudio() {
   if (trialState === 'done') return;
-  bgm.volume = 0.6;
+  bgm.volume = parseFloat($('bgm-volume').value);
   bgm.play().catch(err => { assetStatus.audio = 'blocked: ' + err.message; updateHud(); });
 }
 
@@ -1019,13 +1023,116 @@ function processMovement(dt,frame) {
     dx+=(Math.sin(yaw)*y+Math.cos(yaw)*x)*distance;
     dz+=(Math.cos(yaw)*y-Math.sin(yaw)*x)*distance;
   }
+  const fromX=safeHead.x, fromZ=safeHead.z;
   if (dx || dz) slide(entry.walls,safeHead,dx,dz);
+  if (x || y) {
+    walked=Math.hypot(safeHead.x-fromX,safeHead.z-fromZ);
+    walkRightX=Math.cos(playerRig.rotation.y+headYaw);
+    walkRightZ=-Math.sin(playerRig.rotation.y+headYaw);
+  }
   // Retain the headset's true pose, eye separation and floor-relative height.
   playerRig.position.x=safeHead.x-ox;
   playerRig.position.z=safeHead.z-oz;
   if (!vr) updateCoords();
 }
 
+
+// ---------------- Walking: camera shake and footsteps ----------------
+// Only stick / keyboard walking triggers these. Real physical steps already move the head.
+const BOB_HEIGHT = 0.022, BOB_SWAY = 0.015;   // metres either side of centre at 1.00× shake
+let shakeAmount = 1, stepVolume = 0.6;
+let walked = 0, walkRightX = 1, walkRightZ = 0;   // set by processMovement
+let stepPhase = 0.5, walkBlend = 0;               // phase: one unit per step
+let audioCtx = null, stepGain = null, stepSounds = [];
+
+// Synthesised heel strike + toe contact on a hard hall floor (no sound file needed)
+function makeStepSound(ctx) {
+  const rate = ctx.sampleRate;
+  const buf = ctx.createBuffer(1, Math.floor(rate * 0.28), rate);
+  const d = buf.getChannelData(0);
+  const thud = 65 + Math.random() * 25;
+  const toeAt = 0.065 + Math.random() * 0.03;
+  const toeLevel = 0.25 + Math.random() * 0.15;
+  let low = 0, mid = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / rate, n = Math.random() * 2 - 1;
+    low += 0.08 * (n - low);
+    mid += 0.35 * (n - mid);
+    const attack = Math.min(1, t / 0.004);
+    let v = attack * (low * 1.8 * Math.exp(-t / 0.035) +
+      0.5 * Math.sin(2 * Math.PI * thud * t) * Math.exp(-t / 0.03) +
+      (n - mid) * 0.12 * Math.exp(-t / 0.008));
+    const u = t - toeAt;
+    if (u > 0) v += Math.min(1, u / 0.006) * (mid - low) * toeLevel * Math.exp(-u / 0.025);
+    d[i] = Math.max(-1, Math.min(1, v * 0.8));
+  }
+  return buf;
+}
+
+// Browsers only allow audio to start after a click or key press
+function initStepAudio() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  if (!audioCtx) {
+    audioCtx = new Ctx();
+    stepGain = audioCtx.createGain();
+    stepGain.gain.value = stepVolume;
+    stepGain.connect(audioCtx.destination);
+    // Short, quiet room echo
+    const echo = audioCtx.createConvolver(), wet = audioCtx.createGain();
+    const ir = audioCtx.createBuffer(2, Math.floor(audioCtx.sampleRate * 0.5), audioCtx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = ir.getChannelData(c);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 4);
+    }
+    echo.buffer = ir;
+    wet.gain.value = 0.12;
+    stepGain.connect(echo);
+    echo.connect(wet);
+    wet.connect(audioCtx.destination);
+    stepSounds = Array.from({ length: 8 }, () => makeStepSound(audioCtx));
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+addEventListener('pointerdown', initStepAudio);
+addEventListener('keydown', initStepAudio);
+
+function playStep(leftFoot) {
+  if (!audioCtx || audioCtx.state !== 'running' || stepVolume <= 0) return;
+  const src = audioCtx.createBufferSource(), level = audioCtx.createGain();
+  src.buffer = stepSounds[Math.floor(Math.random() * stepSounds.length)];
+  src.playbackRate.value = 0.92 + Math.random() * 0.16;
+  level.gain.value = 0.85 + Math.random() * 0.15;
+  src.connect(level);
+  if (audioCtx.createStereoPanner) {
+    const pan = audioCtx.createStereoPanner();
+    pan.pan.value = leftFoot ? -0.15 : 0.15;
+    level.connect(pan);
+    pan.connect(stepGain);
+  } else level.connect(stepGain);
+  src.start();
+}
+
+// Returns the offset to add to the view for this frame
+function updateWalk(dt, active) {
+  const speed = dt > 0 ? walked / dt : 0;
+  const walking = active && speed > 0.1;    // no steps when blocked by a wall
+  if (walking) {
+    // Longer, quicker steps at higher speed, capped at a brisk human cadence
+    const stride = THREE.MathUtils.clamp(0.35 + 0.25 * speed, 0.4, 0.8);
+    const before = stepPhase;
+    stepPhase += Math.min(speed / stride, 2.5) * dt;
+    if (Math.floor(stepPhase) > Math.floor(before)) playStep(Math.floor(stepPhase) % 2 === 0);
+    stepPhase %= 2;
+  }
+  walkBlend += ((walking ? 1 : 0) - walkBlend) * Math.min(1, dt / 0.12);
+  if (!walking && walkBlend < 0.01) { walkBlend = 0; stepPhase = 0.5; }
+  const amount = walkBlend * shakeAmount;
+  // Lowest point lands on the footstep; side sway repeats every two steps
+  const up = (Math.abs(Math.sin(Math.PI * stepPhase)) - 2 / Math.PI) * 2 * BOB_HEIGHT * amount;
+  const side = Math.sin(Math.PI * stepPhase) * BOB_SWAY * amount;
+  return { x: walkRightX * side, y: up, z: walkRightZ * side };
+}
 
 // ---------------- Render loop ----------------
 function render(time,frame) {
@@ -1037,7 +1144,9 @@ function render(time,frame) {
   // In participant view, stimuli only run during a trial
   const stimuli = participantView ? running : showWorld;
 
+  walked = 0;
   processMovement(Math.max(0,dtMs) / 1000,frame);
+  const bob = updateWalk(Math.max(0,dtMs) / 1000, showWorld);
   showMap(showWorld);
   if (showWorld) maps.get(cfg.mapFile)?.advanceGecko?.(dtMs / 1000);
 
@@ -1053,9 +1162,7 @@ function render(time,frame) {
       refreshMondrian();
     }
   }
-  const ramp = Math.min(cfg.ramp * 1000, GECKO_ON_MS / 2);
-  const envelope = ramp > 0 ? THREE.MathUtils.clamp(Math.min(geckoTimer, GECKO_ON_MS - geckoTimer) / ramp, 0, 1) : 1;
-  geckoMaterial.opacity = cfg.opacity * envelope;
+  geckoMaterial.opacity = cfg.opacity;
   mask.visible = stimuli;
   geckoMesh.visible = stimuli && geckoPhaseOn && !!cfg.targetFile;
 
@@ -1087,7 +1194,11 @@ function render(time,frame) {
         });
     }
   }
+  // Shake only the drawn frame, so position, collision and spawn values are unaffected
+  const { x: rigX, y: rigY, z: rigZ } = playerRig.position;
+  playerRig.position.set(rigX + bob.x, rigY + bob.y, rigZ + bob.z);
   renderer.render(scene, camera);
+  playerRig.position.set(rigX, rigY, rigZ);
 }
 
 // ---------------- Controls ----------------
@@ -1134,7 +1245,6 @@ function bindSpawn(prefix, trial) {
 bindRange('t1-opacity', 'opacity', 0, v => v.toFixed(2));
 bindRange('t1-blur', 'blur', 0, v => v + ' px', buildGeckoTexture);
 bindRange('t1-cutoff', 'cutoff', 0, v => v, buildGeckoTexture);
-bindRange('t1-ramp', 'ramp', 0, v => v.toFixed(2) + ' s');
 $('t1-target').addEventListener('change', e => { trials[0].targetFile = e.target.value.trim(); loadGeckoImage(trials[0].targetFile); });
 
 document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => {
@@ -1147,6 +1257,24 @@ $('exposure').addEventListener('input', e => {
   renderer.toneMappingExposure = parseFloat(e.target.value);
   $('exposure-val').textContent = renderer.toneMappingExposure.toFixed(2);
 });
+
+$('shake').addEventListener('input', e => {
+  shakeAmount = parseFloat(e.target.value);
+  $('shake-val').textContent = shakeAmount.toFixed(2) + '×';
+});
+$('steps').addEventListener('input', e => {
+  stepVolume = parseFloat(e.target.value);
+  $('steps-val').textContent = stepVolume.toFixed(2);
+  if (stepGain) stepGain.gain.value = stepVolume;
+});
+// Read the sliders once, in case the browser restored earlier positions
+['shake', 'steps'].forEach(id => $(id).dispatchEvent(new Event('input')));
+
+$('bgm-volume').addEventListener('input', e => {
+  bgm.volume = parseFloat(e.target.value);
+  $('bgm-volume-val').textContent = bgm.volume.toFixed(2);
+});
+$('bgm-volume').dispatchEvent(new Event('input'));
 
 function toggleControls() {
   const collapsed = $('controls').classList.toggle('collapsed');
